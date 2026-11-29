@@ -1,7 +1,7 @@
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 75 — 2026-11-29*
+*Last updated: Round 76 — 2026-11-29*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.
@@ -162,6 +162,7 @@ Chapter slider, Reload wheel, Edge (Top/End) slider, Translate, Profiles. Each c
 
 - **Round 74: NEW auto-scroll play button (file autoscroll.js, left side under the reload wheel). Click = scroll one screen-step every N seconds (Settings > Auto-scroll button, 'every N s', default 3) until the last chapter ends; click again or Esc = pause; keeps the screen awake while running (Settings option); switch it off in Settings to hide it. The reader's address box now shows the link of the chapter you are reading.**
 - **Round 75: the link of the chapter you are reading now fills EVERY address box (start-page box, header box, phone popup box, reader box, phone pill), not only the reader box. Auto-scroll button upgraded: hides while you scroll down and returns when you scroll up (like the other buttons), waits N seconds after you scroll up / touch and then carries on by itself, countdown ring, seconds 0.5-60 in half steps (Settings only, no gear on the page).**
+- **Round 76: auto-scroll keeps the phone screen awake in two ways (Screen Wake Lock + a tiny invisible silent video as back-up, checked every 15 s); the button's message tells which one is active.**
 
 ## 8. Known open items
 - Replace/revoke any old Google key that was ever shown in a report.

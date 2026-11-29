@@ -67,7 +67,7 @@ The complete stylesheet is Part C, file `style.css` (about 1,400 lines, every ru
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 75 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 76 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -868,6 +868,13 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Not used from the reference:** its gear/panel (seconds live in Settings), its own black-and-white colours (the button keeps the site's look), its header guessing (the button is placed by the site's own variables). The demo artifact link could not be opened; the three attached files were used.
 **Tests:** `r75.js` (clamp 0.3 -> 0.5, 2.26 -> 2.5; hidden while scrolling down; ring runs; button back on scroll up; waits ~N s then continues; still playing) and `r75b.js` (all address boxes show chapters 1,2,3,4 in turn; stops at the end; Settings switch hides it) + the full regression.
 
+## 4zj. Round 76 — auto-scroll: the phone still locked after a few minutes -> two-layer keep-awake (`?v=78`)
+**Report:** the button works, but while it scrolls by itself the phone locks like normal after a few minutes.
+**Cause (most likely):** round 74 used ONLY the Screen Wake Lock API. Some phones/browsers do not have it, refuse it (battery saver, in-app browsers) or release it by themselves, and the old code never asked again. Not provable from here (no real phone).
+**Fix (autoscroll.js only):** layer 1 = Wake Lock, asked again at once when the system releases it; layer 2 = a tiny silent black looping video (2 s, 64x64, mp4 + webm, base64 inside the file, turned into `blob:` URLs because the CSP allows `blob:` but not `data:` media) played invisibly while running (phones do not lock during video playback). Layer 2 starts when layer 1 is missing/refused; a 15-second check repairs whatever got lost; everything is released on pause/stop/end. The tip says "screen stays awake" or "(video mode)" or "could not keep the screen awake" so you can see what happened. Settings > "Keep the screen on while auto-scrolling" still switches both layers off.
+**Test:** `r76.js` MODE=lock (lock held, no video), refuse and none (video plays), drop (lock released by system -> asked again), pause releases everything, no CSP errors. Full regression not repeated (only the add-on file changed); r75/r75b re-run.
+**Limit:** a phone's "battery saver" or a very strict browser can still override both; then the tip says it could not keep the screen awake.
+
 
 
 ---
@@ -945,17 +952,17 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
        carriers/browsers, can keep serving an OLD cached copy of style.css / app.js / profiles.js / etc. for a
        while after a new version is deployed, because every round reused the exact same file name and address,
        which is the one thing a cache uses to decide "have I already got this?". WHY the fix: every local
-       stylesheet/script tag below now ends in "?v=77" — changing that number is a tiny edit to THIS file, but it
+       stylesheet/script tag below now ends in "?v=78" — changing that number is a tiny edit to THIS file, but it
        makes the browser treat it as a brand-new address it has never cached before, forcing a fresh download
        every time, with no stale leftovers possible, regardless of how long a phone or carrier would otherwise
-       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=77" below to the new round's number
+       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=78" below to the new round's number
        whenever ANY of these specific files changes in a future round (a quick find-and-replace) — Claude will
        keep doing this automatically going forward. IMPROVE: a build step that computes this automatically from
        each file's own content hash, so it can never be forgotten by hand. -->
-  <link rel="stylesheet" href="style.css?v=77">
+  <link rel="stylesheet" href="style.css?v=78">
   <!-- ROUND 29: boot.js runs BEFORE the first paint. WHY: so a refresh / reopen shows the cover "Reopening where you were..." (below) and the saved dark theme at once,
        instead of flashing the start page while the big app.js loads. HOW: it only reads the address and the saved settings. IMPROVE: none needed. It is safe to remove (the flash returns). -->
-  <script src="boot.js?v=77"></script>
+  <script src="boot.js?v=78"></script>
 </head>
 <body data-side="right">
 
@@ -1532,27 +1539,27 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
   </dialog>
 
   <!-- pdfmaker.js must come BEFORE app.js (app.js uses MangaPDFLib). -->
-  <script src="pdfmaker.js?v=77"></script>
+  <script src="pdfmaker.js?v=78"></script>
   <!-- ROUND 11 (OPTIONAL): the texts of the troubleshoot guide. Without this file the guide is empty; the checks still work. Load it BEFORE app.js. -->
-  <script src="troubleshoot-data.js?v=77"></script>
-  <script src="app.js?v=77"></script>
+  <script src="troubleshoot-data.js?v=78"></script>
+  <script src="app.js?v=78"></script>
   <!-- ROUND 10 (OPTIONAL): the chapter slider on the right edge. Delete this one line (or the file) and the slider is simply gone;
        nothing else needs it. It talks to app.js only through the browser event "mf-chapter-step". -->
-  <script src="chapter-slider.js?v=77"></script>
+  <script src="chapter-slider.js?v=78"></script>
   <!-- ROUND 11 (OPTIONAL): the reload wheel on the left edge (turn right = reload this chapter, turn left = reload all). Same rule:
        delete this line (or the file) and it is gone. It talks to app.js only through the event "mf-reload". -->
-  <script src="reload-wheel.js?v=77"></script>
+  <script src="reload-wheel.js?v=78"></script>
   <!-- ROUND 74 (OPTIONAL): the auto-scroll play button under the reload wheel. Delete this line (or the file) and it is gone; Settings then simply has an unused switch.
        It talks to app.js only through window.MangaFlowAutoCfg, the event "mf-auto-config" and window.MangaFlowReaderInfo(). -->
-  <script src="autoscroll.js?v=77"></script>
+  <script src="autoscroll.js?v=78"></script>
   <!-- ROUND 18 (OPTIONAL): the Top / End slider on the left edge, above the reload wheel. Delete this line (or the file) and the Top / End keys stay. -->
-  <script src="edge-slider.js?v=77"></script>
+  <script src="edge-slider.js?v=78"></script>
   <!-- ROUND 32 (OPTIONAL): the Translate button (文A, left edge) and its engine. It needs the folder ocr/ (text reader + language files). Delete this line and the
        button, the Settings tab and every translation feature are simply gone; nothing else needs it. It talks to app.js only through the events mf-settings,
        mf-settings-set and mf-translate-problem. -->
-  <script src="translate.js?v=77"></script>
+  <script src="translate.js?v=78"></script>
   <!-- ROUND 13: optional profile icon + sign-in + admin view (delete this line and profiles.js to remove the feature) -->
-  <script src="profiles.js?v=77"></script>
+  <script src="profiles.js?v=78"></script>
 </body>
 </html>
 ~~~~~~
@@ -12749,14 +12756,14 @@ window.MF_FIX = {
 <!-- END FILE -->
 
 
-### File: `autoscroll.js`  (151 lines)
+### File: `autoscroll.js`  (192 lines)
 
 **Why this file exists / what it does:** Optional add-on (round 74): the auto-scroll play button under the reload wheel; scrolls one screen-step every N seconds until the last chapter ends.
 
 <!-- BEGIN FILE: autoscroll.js -->
 ~~~~~~js
 /* =====================================================================
-   MangaFlow - autoscroll.js   (OPTIONAL add-on file, round 74, upgraded in round 75)
+   MangaFlow - autoscroll.js   (OPTIONAL add-on file, round 74, upgraded in rounds 75 and 76)
    ---------------------------------------------------------------------
    WHY it exists:
      The owner wanted a play button that reads "by itself": press it once and the chapters scroll down a little, wait a few seconds, scroll a
@@ -12779,6 +12786,7 @@ window.MF_FIX = {
        It only really stops when you press pause (or the last chapter ends). The screen stays awake all along.
      - A thin countdown ring around the button fills up until the next little scroll.
      - Seconds: 0.5 .. 60 in half-second steps (Settings, next to the show/hide switch - there is NO gear button on the page).
+   ROUND 76: KEEP AWAKE is now two layers (Screen Wake Lock + a tiny silent looping video as back-up) with a repair check every 15 s, because some phones locked the screen after a few minutes.
    KEYBOARD: Tab to the button, Enter / Space = start / pause. Esc stops it.
    HOW to IMPROVE it: a speed slider in pixels per second (smooth continuous scroll), a "stop at next chapter" choice, a countdown ring around the button,
      remember the running state after a reload.
@@ -12842,14 +12850,53 @@ window.MF_FIX = {
   }
   function reading() { return document.body.classList.contains('reading') && !document.body.classList.contains('no-auto') && cfg().show !== false; }
 
-  /* ---------- keep the screen awake while running (Screen Wake Lock) ---------- */
+  /* ---------- keep the screen awake while running (ROUND 76: two layers) ----------
+     WHY: round 74 only used the Screen Wake Lock. Some phones / browsers do not have it, refuse it (battery saver), or drop it by themselves - then the phone locked after a few minutes.
+     HOW: layer 1 = Screen Wake Lock (the modern way). Layer 2 = a tiny silent black video (2 seconds, 64 x 64 px, played in a loop, invisible, built from data inside this file):
+          phones never lock the screen while a video is playing (this is the old "NoSleep" trick). Layer 2 starts when layer 1 is missing or fails, and a check every 15 s
+          repairs whatever got lost (lock released, video paused by the browser). Both layers need the tap on the button, so they start inside start().
+     CSP: the page allows media from blob: - the video is turned into a blob: address first (a data: address would be blocked).
+     IMPROVE: show a small "screen awake" dot on the button; add a Settings test button. */
+  const VID_MP4 = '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', VID_WEBM = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAALCEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggEeTbuMU6uEHFO7a1OsggKs7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfQAAAAAAAFlSua8GuAQAAAAAAADjXgQFzxYgmzxYHCcBqQ5yBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhAvrwgDgibCBQLqBQJqBAhJUw2f8c3OgY8CAZ8iaRaOHRU5DT0RFUkSHjUxhdmY2MC4xNi4xMDBzc9ZjwItjxYgmzxYHCcBqQ2fIoUWjh0VOQ09ERVJEh5RMYXZjNjAuMzEuMTAyIGxpYnZweGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDIuMDAwMDAwMDAwAB9DtnVBB+eBAKOqgQAAgPACAJ0BKkAAQAAARwiFhYiFhIgCAgAGcDxCYAqyIPcwAP7/q1CAo5aBAMgA0QEAARAQABgAGFgv9AAIjoAAo5aBAZAA0QEAARAQABgAGFgv9AAIjoAAo5aBAlgA0QEAARAQABgAGFgv9AAIjoAAo5aBAyAA0QEAARAQABgAGFgv9AAIjoAAo5aBA+gA0QEAARAQABgAGFgv9AAIjoAAo5aBBLAA0QEAARAQABgAGFgv9AAIjoAAo5aBBXgA0QEAARAQFGAAYWC/0AAiOgAAo5aBBkAA0QEAARAQABgAGFgv9AAIjoAAo5aBBwgA0QEAARAQABgAGFgv9AAIjoAAHFO7a5G7j7OBALeK94EB8YIBn/CBAw==';
+  let vid = null, vidUrls = [], awakeHow = '', watchdog = 0;
+  const b64blob = (b64, type) => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u8], { type })); };
+  function videoOn() {                                     // layer 2: the silent looping video
+    try {
+      if (!vid) {
+        vid = document.createElement('video');
+        vid.setAttribute('playsinline', ''); vid.setAttribute('muted', ''); vid.muted = true; vid.loop = true; vid.setAttribute('aria-hidden', 'true'); vid.tabIndex = -1;
+        vid.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.02;pointer-events:none;z-index:-1;';
+        const m = b64blob(VID_MP4, 'video/mp4'), w = b64blob(VID_WEBM, 'video/webm'); vidUrls.push(m, w);
+        const s1 = document.createElement('source'); s1.src = m; s1.type = 'video/mp4';
+        const s2 = document.createElement('source'); s2.src = w; s2.type = 'video/webm';
+        vid.appendChild(s1); vid.appendChild(s2); document.body.appendChild(vid);
+      }
+      if (vid.paused) { const p = vid.play(); if (p && p.catch) p.catch(() => { /* needs a tap: the next start() tap or the 15 s check tries again */ }); }
+    } catch { /* no video support: nothing more we can do */ }
+  }
+  function videoOff() {
+    try { if (vid) { vid.pause(); vid.remove(); vid = null; } vidUrls.forEach(u => URL.revokeObjectURL(u)); vidUrls = []; } catch { /* ignore */ }
+  }
   async function wake(want) {
     try {
-      if (!want) { if (lock) { await lock.release(); lock = null; } return; }
-      if (cfg().awake === false || !('wakeLock' in navigator) || lock || document.hidden) return;
-      lock = await navigator.wakeLock.request('screen');
-      lock.addEventListener('release', () => { lock = null; });
-    } catch { /* not allowed (battery saver, old browser): scrolling still works */ }
+      if (!want) {
+        clearInterval(watchdog); watchdog = 0; awakeHow = '';
+        videoOff();
+        if (lock) { const l = lock; lock = null; await l.release(); }
+        return;
+      }
+      if (cfg().awake === false || document.hidden) return;
+      if (!watchdog) watchdog = setInterval(() => { if (on) wake(true); }, 15000);      // repair check while running
+      if ('wakeLock' in navigator && !lock) {
+        try {
+          lock = await navigator.wakeLock.request('screen');
+          lock.addEventListener('release', () => { lock = null; if (on && !document.hidden) setTimeout(() => wake(true), 300); });   // the system took it away: ask again
+          awakeHow = 'lock';
+        } catch { lock = null; }                           // refused (battery saver, no permission): use the video layer below
+      }
+      if (lock) { if (vid) videoOff(); return; }           // layer 1 works: the video is not needed
+      videoOn(); awakeHow = (vid && !vid.paused) ? 'video' : awakeHow;
+    } catch { /* never let keep-awake stop the scrolling */ }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(true); });   // the browser drops the lock when the tab hides: ask again
 
@@ -12881,6 +12928,7 @@ window.MF_FIX = {
     btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
     say('Auto scroll on · every ' + clampSecs(cfg().secs) + ' s', 2200);
     wake(true);
+    if (cfg().awake !== false) setTimeout(() => { if (on) say(awakeHow === 'lock' ? 'Auto scroll on · screen stays awake' : awakeHow === 'video' ? 'Auto scroll on · screen stays awake (video mode)' : 'Auto scroll on · could not keep the screen awake', 2600); }, 700);
     clearTimeout(timer); timer = setTimeout(step, 400);    // the first little scroll comes almost at once, then every N seconds
     lastY = window.scrollY;
   }
@@ -15992,7 +16040,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 <!-- END FILE -->
 
 
-### File: `MANGAFLOW_GUIDE.md`  (170 lines)
+### File: `MANGAFLOW_GUIDE.md`  (171 lines)
 
 **Why this file exists / what it does:** Options guide: every button, shortcut, setting, server option, troubleshoot option and algorithm, with fix notes (no private names).
 
@@ -16001,7 +16049,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 75 — 2026-11-29*
+*Last updated: Round 76 — 2026-11-29*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.
@@ -16162,6 +16210,7 @@ Chapter slider, Reload wheel, Edge (Top/End) slider, Translate, Profiles. Each c
 
 - **Round 74: NEW auto-scroll play button (file autoscroll.js, left side under the reload wheel). Click = scroll one screen-step every N seconds (Settings > Auto-scroll button, 'every N s', default 3) until the last chapter ends; click again or Esc = pause; keeps the screen awake while running (Settings option); switch it off in Settings to hide it. The reader's address box now shows the link of the chapter you are reading.**
 - **Round 75: the link of the chapter you are reading now fills EVERY address box (start-page box, header box, phone popup box, reader box, phone pill), not only the reader box. Auto-scroll button upgraded: hides while you scroll down and returns when you scroll up (like the other buttons), waits N seconds after you scroll up / touch and then carries on by itself, countdown ring, seconds 0.5-60 in half steps (Settings only, no gear on the page).**
+- **Round 76: auto-scroll keeps the phone screen awake in two ways (Screen Wake Lock + a tiny invisible silent video as back-up, checked every 15 s); the button's message tells which one is active.**
 
 ## 8. Known open items
 - Replace/revoke any old Google key that was ever shown in a report.

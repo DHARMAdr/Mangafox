@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 75 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 76 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -801,3 +801,10 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Behaviour to know:** while it runs and the button is hidden, scroll up a little (the button returns) and press it to pause.
 **Not used from the reference:** its gear/panel (seconds live in Settings), its own black-and-white colours (the button keeps the site's look), its header guessing (the button is placed by the site's own variables). The demo artifact link could not be opened; the three attached files were used.
 **Tests:** `r75.js` (clamp 0.3 -> 0.5, 2.26 -> 2.5; hidden while scrolling down; ring runs; button back on scroll up; waits ~N s then continues; still playing) and `r75b.js` (all address boxes show chapters 1,2,3,4 in turn; stops at the end; Settings switch hides it) + the full regression.
+
+## 4zj. Round 76 — auto-scroll: the phone still locked after a few minutes -> two-layer keep-awake (`?v=78`)
+**Report:** the button works, but while it scrolls by itself the phone locks like normal after a few minutes.
+**Cause (most likely):** round 74 used ONLY the Screen Wake Lock API. Some phones/browsers do not have it, refuse it (battery saver, in-app browsers) or release it by themselves, and the old code never asked again. Not provable from here (no real phone).
+**Fix (autoscroll.js only):** layer 1 = Wake Lock, asked again at once when the system releases it; layer 2 = a tiny silent black looping video (2 s, 64x64, mp4 + webm, base64 inside the file, turned into `blob:` URLs because the CSP allows `blob:` but not `data:` media) played invisibly while running (phones do not lock during video playback). Layer 2 starts when layer 1 is missing/refused; a 15-second check repairs whatever got lost; everything is released on pause/stop/end. The tip says "screen stays awake" or "(video mode)" or "could not keep the screen awake" so you can see what happened. Settings > "Keep the screen on while auto-scrolling" still switches both layers off.
+**Test:** `r76.js` MODE=lock (lock held, no video), refuse and none (video plays), drop (lock released by system -> asked again), pause releases everything, no CSP errors. Full regression not repeated (only the add-on file changed); r75/r75b re-run.
+**Limit:** a phone's "battery saver" or a very strict browser can still override both; then the tip says it could not keep the screen awake.
