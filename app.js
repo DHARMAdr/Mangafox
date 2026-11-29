@@ -159,7 +159,7 @@
     showSlider: true,     // round 13: show the vertical chapter slider (chapter-slider.js). false = hidden and disabled
     showWheel: true,      // round 13: show the reload wheel (reload-wheel.js). false = hidden and disabled
     showAuto: true,       // round 74: show the auto-scroll play button (autoscroll.js). false = hidden and disabled (it stops if it was running)
-    autoSecs: 3,          // round 74: seconds between two little scrolls of the auto-scroll button (1 - 60)
+    autoSecs: 3,          // round 74/75: seconds between two little scrolls of the auto-scroll button (0.5 - 60, steps of 0.5)
     autoAwake: true,      // round 74: keep the screen awake while the auto-scroll button is running
     accent: '#e8590c',    // round 14: the highlight colour (buttons, progress bar). Chosen by the swatches in Settings > Reading
     searchManga: true,    // round 15: typed words are searched as "<words> manga" (true) or as they are (false = search everything)
@@ -288,13 +288,14 @@
           "extra is active" marks that move the other keys; they are only set while the add-on file is linked AND the setting is on,
           so with the slider off the old up/down chapter keys come back by themselves.
      IMPROVE: let the add-ons call a register() function instead of being looked up by name. */
+  const autoSecsClamp = v => { const n = Math.round((parseFloat(v) || 3) * 2) / 2; return Math.min(60, Math.max(0.5, n)); };   // ROUND 75: 0.5 .. 60 s in half-second steps; a wrong value becomes 3
   function applyAddons() {
     const b = document.body, sl = !!window.MangaFlowSlider && settings.showSlider !== false, wh = !!window.MangaFlowWheel && settings.showWheel !== false;
     b.classList.toggle('no-slider', settings.showSlider === false); b.classList.toggle('no-wheel', settings.showWheel === false);
     // ROUND 74: the auto-scroll button (autoscroll.js). WHY: same pattern as the wheel: body.no-auto hides it; the file reads its numbers from window.MangaFlowAutoCfg.
     //   HOW: seconds are clamped to 1..60 here, then the add-on is told with the event 'mf-auto-config'. IMPROVE: one generic add-on registry.
     b.classList.toggle('no-auto', settings.showAuto === false);
-    window.MangaFlowAutoCfg = { show: settings.showAuto !== false, secs: Math.min(60, Math.max(1, Math.round(+settings.autoSecs) || 3)), awake: settings.autoAwake !== false };
+    window.MangaFlowAutoCfg = { show: settings.showAuto !== false, secs: autoSecsClamp(settings.autoSecs), awake: settings.autoAwake !== false };
     try { window.dispatchEvent(new CustomEvent('mf-auto-config')); } catch { /* an add-on must never stop the settings */ }
     // WHY: CSS shows or hides the add-ons by these body classes. HOW: classList.toggle(name, true/false) adds or removes the
     // class.
@@ -897,7 +898,7 @@
     // time, problem, page, reading state, downloads, proxies, browser, extra details. IMPROVE: hide private parts of
     // addresses.
     const report = [
-      'MangaFlow error report (build round 74)',
+      'MangaFlow error report (build round 75)',
       'Time: ' + new Date().toString(),
       // WHY: the lines of the error report the person can copy. HOW: each line is 'Label: value'; they are joined with new
       // lines at the end.
@@ -2310,6 +2311,19 @@
     // WHY: the small clear (x) buttons need to show or hide. HOW: for each button, find the input named in data-for and hide
     // the button when the box is empty.
     $$('.clearx').forEach(b => { b.hidden = !$('#' + b.dataset.for).value; });
+  }
+
+  // ROUND 75: ONE helper that puts the link of the chapter you are reading into EVERY address box (start page box, header box, phone popup box, reader box) and the phone pill.
+  //   WHY: in round 74 only the reader box followed the chapter; the box on the start page kept the chapter 1 link you pasted. The owner wants every box to show the CURRENT chapter,
+  //        so a refresh / copy / "fetch this chapter by its own link" always works. Usually only the chapter number at the end of the link changes.
+  //   HOW: for each box, skip it if you are typing in it right now (focused), skip it if it already shows this link, otherwise set it. Boxes filled by code send no "input"
+  //        event, so the little clear (x) buttons are refreshed by hand. Nothing else is touched (no navigation, no history change), so the working site is not affected.
+  //   IMPROVE: also update the document title with the chapter name.
+  function followChapterAddress(url) {
+    if (!url) return;
+    ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i && document.activeElement !== i && i.value !== url) i.value = url; });
+    const pt = $('#pillText'); if (pt) pt.textContent = shortUrl(url);
+    $$('.clearx').forEach(b => { const t = $('#' + b.dataset.for); if (t) b.hidden = !t.value; });
   }
 
   /* OPENING A PAGE  (round 8: can go straight into reading mode)
@@ -4712,7 +4726,7 @@
     // WHY: Show title and chapter name. HOW: set text of header elements.
     $('#rTitle').textContent = R.title; $('#rSub').textContent = labelFor(R.cur);
     // WHY: Show the address. HOW: set the input value.
-    $('#rdAddr').value = cur.url;
+    $('#rdAddr').value = cur.url; followChapterAddress(cur.url);   // round 75: the start-page / header boxes show the chapter that opened too
     // WHY: Start at the top. HOW: scroll to 0, reset lastY, show the UI.
     window.scrollTo(0, 0); lastY = 0; showUi();
     // ROUND 39: push:true — starting reading mode is a real navigation step (Back should return to the page you
@@ -5729,7 +5743,7 @@
     if (idx !== R.cur) {
       R.cur = idx; $('#rSub').textContent = labelFor(idx); markCurrent(); setTimeout(keeperTick, 0);
       // ROUND 74: the address box follows the chapter AT ONCE (rememberChapter below only runs after the scrolling has paused for 600 ms, which never happens while auto-scroll runs every second)
-      { const ra = $('#rdAddr'), cc = R.chapters[idx]; if (ra && cc && document.activeElement !== ra && ra.value !== cc.url) ra.value = cc.url; }
+      { const cc = R.chapters[idx]; if (cc) followChapterAddress(cc.url); }   // round 75: every address box, not only the reader one
     }   // round 63: start the next pictures now
     // Close to the end of what is loaded (2 chapters left)? Start the next batch now, so you never wait.
     if (!R.loading && R.next < R.chapters.length && idx >= R.next - 2) loadNext();
@@ -5783,7 +5797,7 @@
     // ROUND 74: the reader's address box shows the link of the chapter you are reading NOW (it used to keep the link of chapter 1 when you went on to chapter 2).
     //   WHY: if fetching ever fails you can copy / refresh with the right link. HOW: written here because rememberChapter runs whenever the current chapter changes;
     //   a box you are typing in (focused) is never overwritten. IMPROVE: also update the Page 2 address box.
-    { const ra = $('#rdAddr'); if (ra && document.activeElement !== ra && ra.value !== ch.url) ra.value = ch.url; }
+    followChapterAddress(ch.url);   // round 75: every address box follows (was the reader box only)
     if (!settings.noHistory && !reader.hidden) {
       const hash = '#r=' + encodeURIComponent(ch.url), full = location.pathname + cleanSearch() + hash;
       const changed = full !== (location.pathname + cleanSearch() + location.hash);
@@ -7333,7 +7347,7 @@
     $('#setAhead').value = [0, 3, 5, 9].includes(+settings.preloadAhead) ? String(+settings.preloadAhead) : '9';   // round 29d
     // WHY: tick the boxes for the current settings. HOW: checked = the saved value (default on).
     $('#setSlider').checked = settings.showSlider !== false; $('#setWheel').checked = settings.showWheel !== false;
-    $('#setAuto').checked = settings.showAuto !== false; $('#setAutoSecs').value = Math.min(60, Math.max(1, Math.round(+settings.autoSecs) || 3)); $('#setAutoAwake').checked = settings.autoAwake !== false;   // round 74
+    $('#setAuto').checked = settings.showAuto !== false; $('#setAutoSecs').value = autoSecsClamp(settings.autoSecs); $('#setAutoAwake').checked = settings.autoAwake !== false;   // round 74
     $('#setAwake').checked = !!settings.keepAwake; $$('#accentRow [data-c]').forEach(b => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(settings.accent).toLowerCase()));   // round 14
     $('#setArrows').checked = settings.arrowKeys; $('#setTap').checked = settings.tapScroll; $('#setAutoRead').checked = settings.autoRead;
     // ROUND 18: the "Search & extras" card.
@@ -7433,7 +7447,7 @@
   $('#setWheel').onchange = e => { settings.showWheel = e.target.checked; applySettings(); };      // round 13
   // ROUND 74: auto-scroll button: show/hide, seconds between two scrolls, keep the screen awake while it runs
   $('#setAuto').onchange = e => { settings.showAuto = e.target.checked; applySettings(); };
-  $('#setAutoSecs').onchange = e => { const v = Math.min(60, Math.max(1, Math.round(+e.target.value) || 3)); e.target.value = v; settings.autoSecs = v; applySettings(); };
+  $('#setAutoSecs').onchange = e => { const v = autoSecsClamp(e.target.value); e.target.value = v; settings.autoSecs = v; applySettings(); };
   $('#setAutoAwake').onchange = e => { settings.autoAwake = e.target.checked; applySettings(); };
   // ROUND 32: the Translate tab. Each control saves at once; applySettings() then sends 'mf-settings' so translate.js repeats only the work that the change needs.
   $('#setTrShow').onchange = e => { settings.showTranslate = e.target.checked; applySettings(); };
@@ -8031,7 +8045,7 @@
   function diagnostic(extra) {
     // ROUND 21: the report now says which build it is, how Google search went last time and how the profile sync went, so a bug report shows the cause at once.
     const PF = window.MangaFlowProfiles, si = PF && PF.syncInfo ? PF.syncInfo() : null;
-    return ['MangaFlow diagnostic (build round 74)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
+    return ['MangaFlow diagnostic (build round 75)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
       'Manga page open: ' + (cur ? cur.url : '-'),
       // WHY: the reading state in the copy-for-Claude text. HOW: title, chapter number and total.
       'Reading: ' + (R.chapters && R.chapters.length ? R.title + ' | chapter ' + (R.cur + 1) + ' of ' + R.chapters.length : 'not reading'),

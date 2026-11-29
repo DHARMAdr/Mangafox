@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 74 — 2026-11-28 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 75 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -793,3 +793,11 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Address box:** `#rdAddr` is updated the moment the chapter on screen changes (scroll handler) and again in `rememberChapter`; a box you are typing in is never overwritten. The browser address (#r=) already followed the chapter after a 600 ms pause.
 **Remove the feature:** delete the `<script src="autoscroll.js">` line (and the file); the Settings switches then do nothing and nothing else changes.
 **Test:** `r74.js` (4-chapter mock): button sits under the wheel (190 > 180 px), click scrolls, pause holds still, resume runs to the end and stops with "End of the chapters" at the bottom, the address box shows chapters 1,2,3,4 in turn, switching the setting off hides the button.
+
+## 4zi. Round 75 — every address box follows the chapter + auto-scroll v2 (`?v=77`)
+**Request:** (1) when reading moves from chapter 1 to chapter 2 the link in the SEARCH box must become chapter 2's link (usually only the last number changes) so each chapter can be fetched by its own link; the working site must not be affected. (2) Make the auto-scroll button behave like the owner's reference file (hide on scroll down / show on scroll up, scroll-up pause), placed under the reload wheel, seconds editable in Settings only (no gear next to the button), show/hide switch in Settings.
+**Address (app.js):** new helper `followChapterAddress(url)` (next to `setAddress`) writes the chapter link into `#addrHero`, `#addr`, `#addr2`, `#rdAddr` and the phone pill text, skips a box you are typing in, refreshes the clear (x) buttons by hand. It is called from `startReading` (chapter that opened), the scroll handler's chapter-change branch (instant, also during auto-scroll) and `rememberChapter`. It never navigates and never touches history/`#r=`, so nothing else changes.
+**Auto-scroll v2 (autoscroll.js):** hides with the site's own `body.scrolling` class (CSS only) and returns on scroll up; user touch/wheel/key/scroll-up sets `lastUser` and the next scroll waits until N seconds after it (then continues by itself; only the button, Esc or the last chapter stops it; wake lock stays); countdown ring (SVG circle) fills during each wait; `stop()` removes `body.scrolling` so the button is back. Seconds = `autoSecsClamp` in app.js (0.5-60, step 0.5, wrong value = 3), same rule inside the add-on. Settings input: min 0.5, step 0.5.
+**Behaviour to know:** while it runs and the button is hidden, scroll up a little (the button returns) and press it to pause.
+**Not used from the reference:** its gear/panel (seconds live in Settings), its own black-and-white colours (the button keeps the site's look), its header guessing (the button is placed by the site's own variables). The demo artifact link could not be opened; the three attached files were used.
+**Tests:** `r75.js` (clamp 0.3 -> 0.5, 2.26 -> 2.5; hidden while scrolling down; ring runs; button back on scroll up; waits ~N s then continues; still playing) and `r75b.js` (all address boxes show chapters 1,2,3,4 in turn; stops at the end; Settings switch hides it) + the full regression.
