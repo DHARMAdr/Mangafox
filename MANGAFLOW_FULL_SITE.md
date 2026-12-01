@@ -67,7 +67,7 @@ The complete stylesheet is Part C, file `style.css` (about 1,400 lines, every ru
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 76 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 77 — 2026-12-01 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -875,6 +875,13 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Test:** `r76.js` MODE=lock (lock held, no video), refuse and none (video plays), drop (lock released by system -> asked again), pause releases everything, no CSP errors. Full regression not repeated (only the add-on file changed); r75/r75b re-run.
 **Limit:** a phone's "battery saver" or a very strict browser can still override both; then the tip says it could not keep the screen awake.
 
+## 4zk. Round 77 — "the link in the search bar still does not update" + "the site feels slower" (`?v=79`)
+**Report:** after round 75/76 the chapter link in the box still seemed to stay on chapter 1; the site also felt slower. Asked: mock run, debugging, check everything incl. shortcuts.
+**Link (root cause found by measuring):** the link DID change in the mock, but on a phone-width screen a long link is wider than the box and an input shows only its START (measured: 540 px of the link hidden, `scrollLeft` 0). The chapter number is at the END, so the change was invisible. Fix (app.js): `showTail(box)` scrolls the box to the end of the link whenever `followChapterAddress` writes it and again when a box loses focus while reading; the phone pill shows the start of the site + the END of the link. Second fix: the follow-code now runs whenever the chapter on screen differs from the last one written (`addrIdx`), not only when `R.cur` changes (a jump may set `R.cur` itself); `addrIdx` is reset in `startReading` and `jumpTo`.
+**Speed:** compared builds of rounds 73, 74, 75, 76 on a heavy mock (12 chapters x 14 pictures, normal and 4-6x slowed CPU, with and without auto-scroll): no real difference in load time, long tasks or frame gaps. The profiler did show the auto-scroll add-on's scroll listener among the busiest scripts although it did nothing while off: it now returns at once when auto-scroll is not running (autoscroll.js). A real-phone slowdown cannot be reproduced here; if it is still slow, send the diagnostic (Settings > Troubleshoot) right after a slow moment.
+**Shortcuts checked (r77.js, 16 checks):** N, P, C (open/pick/close the chapter menu), T (theme), Home, End, Esc (closes menu first, then leaves reading), arrow keys (setting), chapter jump from the menu, typing box not overwritten, start-page box keeps the last chapter link, no page errors.
+**Tests:** `r77.js`, `r77b.js` (long link on a phone width: tail visible), `perf.js` (speed compare, PROF=1 CPU profile) + the full regression.
+
 
 
 ---
@@ -952,17 +959,17 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
        carriers/browsers, can keep serving an OLD cached copy of style.css / app.js / profiles.js / etc. for a
        while after a new version is deployed, because every round reused the exact same file name and address,
        which is the one thing a cache uses to decide "have I already got this?". WHY the fix: every local
-       stylesheet/script tag below now ends in "?v=78" — changing that number is a tiny edit to THIS file, but it
+       stylesheet/script tag below now ends in "?v=79" — changing that number is a tiny edit to THIS file, but it
        makes the browser treat it as a brand-new address it has never cached before, forcing a fresh download
        every time, with no stale leftovers possible, regardless of how long a phone or carrier would otherwise
-       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=78" below to the new round's number
+       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=79" below to the new round's number
        whenever ANY of these specific files changes in a future round (a quick find-and-replace) — Claude will
        keep doing this automatically going forward. IMPROVE: a build step that computes this automatically from
        each file's own content hash, so it can never be forgotten by hand. -->
-  <link rel="stylesheet" href="style.css?v=78">
+  <link rel="stylesheet" href="style.css?v=79">
   <!-- ROUND 29: boot.js runs BEFORE the first paint. WHY: so a refresh / reopen shows the cover "Reopening where you were..." (below) and the saved dark theme at once,
        instead of flashing the start page while the big app.js loads. HOW: it only reads the address and the saved settings. IMPROVE: none needed. It is safe to remove (the flash returns). -->
-  <script src="boot.js?v=78"></script>
+  <script src="boot.js?v=79"></script>
 </head>
 <body data-side="right">
 
@@ -1539,27 +1546,27 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
   </dialog>
 
   <!-- pdfmaker.js must come BEFORE app.js (app.js uses MangaPDFLib). -->
-  <script src="pdfmaker.js?v=78"></script>
+  <script src="pdfmaker.js?v=79"></script>
   <!-- ROUND 11 (OPTIONAL): the texts of the troubleshoot guide. Without this file the guide is empty; the checks still work. Load it BEFORE app.js. -->
-  <script src="troubleshoot-data.js?v=78"></script>
-  <script src="app.js?v=78"></script>
+  <script src="troubleshoot-data.js?v=79"></script>
+  <script src="app.js?v=79"></script>
   <!-- ROUND 10 (OPTIONAL): the chapter slider on the right edge. Delete this one line (or the file) and the slider is simply gone;
        nothing else needs it. It talks to app.js only through the browser event "mf-chapter-step". -->
-  <script src="chapter-slider.js?v=78"></script>
+  <script src="chapter-slider.js?v=79"></script>
   <!-- ROUND 11 (OPTIONAL): the reload wheel on the left edge (turn right = reload this chapter, turn left = reload all). Same rule:
        delete this line (or the file) and it is gone. It talks to app.js only through the event "mf-reload". -->
-  <script src="reload-wheel.js?v=78"></script>
+  <script src="reload-wheel.js?v=79"></script>
   <!-- ROUND 74 (OPTIONAL): the auto-scroll play button under the reload wheel. Delete this line (or the file) and it is gone; Settings then simply has an unused switch.
        It talks to app.js only through window.MangaFlowAutoCfg, the event "mf-auto-config" and window.MangaFlowReaderInfo(). -->
-  <script src="autoscroll.js?v=78"></script>
+  <script src="autoscroll.js?v=79"></script>
   <!-- ROUND 18 (OPTIONAL): the Top / End slider on the left edge, above the reload wheel. Delete this line (or the file) and the Top / End keys stay. -->
-  <script src="edge-slider.js?v=78"></script>
+  <script src="edge-slider.js?v=79"></script>
   <!-- ROUND 32 (OPTIONAL): the Translate button (文A, left edge) and its engine. It needs the folder ocr/ (text reader + language files). Delete this line and the
        button, the Settings tab and every translation feature are simply gone; nothing else needs it. It talks to app.js only through the events mf-settings,
        mf-settings-set and mf-translate-problem. -->
-  <script src="translate.js?v=78"></script>
+  <script src="translate.js?v=79"></script>
   <!-- ROUND 13: optional profile icon + sign-in + admin view (delete this line and profiles.js to remove the feature) -->
-  <script src="profiles.js?v=78"></script>
+  <script src="profiles.js?v=79"></script>
 </body>
 </html>
 ~~~~~~
@@ -3847,7 +3854,7 @@ window.MF_FIX = {
 <!-- END FILE -->
 
 
-### File: `app.js`  (8758 lines)
+### File: `app.js`  (8767 lines)
 
 **Why this file exists / what it does:** THE MAIN PROGRAM (about 7,800 lines): proxies and fetching, page analysis, chapter detection, the mini-browser (Page 2), reading mode (Page 3), downloads, settings, keyboard shortcuts, error reports, the chapter audit and the button bridge.
 
@@ -4753,7 +4760,7 @@ window.MF_FIX = {
     // time, problem, page, reading state, downloads, proxies, browser, extra details. IMPROVE: hide private parts of
     // addresses.
     const report = [
-      'MangaFlow error report (build round 75)',
+      'MangaFlow error report (build round 77)',
       'Time: ' + new Date().toString(),
       // WHY: the lines of the error report the person can copy. HOW: each line is 'Label: value'; they are joined with new
       // lines at the end.
@@ -6174,10 +6181,15 @@ window.MF_FIX = {
   //   HOW: for each box, skip it if you are typing in it right now (focused), skip it if it already shows this link, otherwise set it. Boxes filled by code send no "input"
   //        event, so the little clear (x) buttons are refreshed by hand. Nothing else is touched (no navigation, no history change), so the working site is not affected.
   //   IMPROVE: also update the document title with the chapter name.
+  // ROUND 77: scroll a box to the END of its text. WHY: a long link is wider than a phone's box and the box shows only the START, so the chapter number at the END (the part that changes) was invisible and
+  //   the owner thought the link had not changed (measured: 540 px of the link hidden). HOW: scrollLeft = the largest value. A box that is not on screen has no width yet, so it is done again when it is
+  //   shown / loses focus (see the blur listener below). IMPROVE: show only the last part of the link in a second line.
+  function showTail(i) { try { if (i && i.scrollWidth > i.clientWidth) i.scrollLeft = i.scrollWidth; } catch { /* ignore */ } }
   function followChapterAddress(url) {
     if (!url) return;
-    ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i && document.activeElement !== i && i.value !== url) i.value = url; });
-    const pt = $('#pillText'); if (pt) pt.textContent = shortUrl(url);
+    ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i && document.activeElement !== i) { if (i.value !== url) i.value = url; showTail(i); } });
+    // ROUND 77: on a phone the pill is only ~20 letters wide, so a long link was cut at the END - exactly where the chapter number is. Show the start of the site + the END of the link.
+    const pt = $('#pillText'); if (pt) { const sh = shortUrl(url); pt.textContent = sh.length > 36 ? sh.slice(0, 14) + '…' + sh.slice(-20) : sh; }
     $$('.clearx').forEach(b => { const t = $('#' + b.dataset.for); if (t) b.hidden = !t.value; });
   }
 
@@ -8571,6 +8583,7 @@ window.MF_FIX = {
     { const keepU2 = info.chapters[info.start] && info.chapters[info.start].url; const slug0 = ownSlug(cur.url);   // ROUND 69: last fence, for lists that came from history / background readers
       if (slug0) { const kept = info.chapters.filter(c => !isForeignLink(c.url, slug0)); if (kept.length && kept.length < info.chapters.length) { info.chapters = kept; const k2 = keepU2 ? kept.findIndex(c => c.url === keepU2) : -1; info.start = k2 >= 0 ? k2 : 0; } } }
     R = { slug: ownSlug(cur.url), gen: R.gen + 1, title: info.title, chapters: info.chapters, first: info.start, next: info.start, cur: info.start, loading: false, paused: false, seriesUrl: info.seriesUrl };
+    addrIdx = -1;   // round 77: a new reading session always re-writes the address boxes
     // WHY: Fill the chapter menu. HOW: buildChapterMenu().
     buildChapterMenu();
     // WHY: Clear old content. HOW: empty the stream, hide the end message, update the download bar.
@@ -9265,7 +9278,7 @@ window.MF_FIX = {
   // IMPROVE: Keep a few chapters above for scrolling up.
   async function jumpTo(i) {                         // restart the stream at chapter i
     holdUiFor(2500);
-    R.gen++; R.first = i; R.next = i; R.cur = i; R.loading = false; R.paused = false;
+    R.gen++; R.first = i; R.next = i; R.cur = i; R.loading = false; R.paused = false; addrIdx = -1;   // round 77: a jump re-writes the address boxes
     // WHY: start from a clean reading area. HOW: empty the stream, hide the end banner and refresh the bars.
     stream.innerHTML = ''; $('#theEnd').hidden = true; updateDlBar(); updatePrevBar();
     window.scrollTo(0, 0); lastY = 0;
@@ -9529,7 +9542,7 @@ window.MF_FIX = {
   // WHY: Variables the scroll code needs to remember between events. HOW: lastY is the last scroll position; upAcc and
   // downAcc add up small moves; lastInput is the time of the last real user input; holdUi blocks hiding for a moment;
   // saveTimer and ticking limit work. IMPROVE: Group them in one object.
-  let lastY = 0, upAcc = 0, downAcc = 0, lastInput = 0, holdUi = 0, saveTimer, ticking = false;
+  let lastY = 0, upAcc = 0, downAcc = 0, lastInput = 0, holdUi = 0, saveTimer, ticking = false, addrIdx = -1;   // round 77: addrIdx = chapter whose link is in the address boxes
   // ROUND 39 — PERFORMANCE FIX: remembers the chapter + time of the last history save so updateCurrent() (below) can
   // skip re-saving when nothing really changed. See the full explanation where these are used.
   let lastSavedIdx = -1, lastSavedAt = 0;
@@ -9597,9 +9610,11 @@ window.MF_FIX = {
     // WHY: the chapter on screen changed. HOW: remember it, update the title line and the current mark in the menu.
     if (idx !== R.cur) {
       R.cur = idx; $('#rSub').textContent = labelFor(idx); markCurrent(); setTimeout(keeperTick, 0);
-      // ROUND 74: the address box follows the chapter AT ONCE (rememberChapter below only runs after the scrolling has paused for 600 ms, which never happens while auto-scroll runs every second)
-      { const cc = R.chapters[idx]; if (cc) followChapterAddress(cc.url); }   // round 75: every address box, not only the reader one
     }   // round 63: start the next pictures now
+    // ROUND 77: the address boxes follow the chapter on screen WHATEVER moved it. WHY: round 74/75 did this only inside the "R.cur changed" branch above, but a jump from the chapter menu,
+    //   the slider or a key sets R.cur by itself (see the jump function), so this branch never ran and the boxes kept the old link. HOW: remember the last chapter written (addrIdx, reset in
+    //   startReading / the jump) and write when the chapter on screen is a different one; a cheap number compare per frame. rememberChapter below does not need to be involved.
+    if (idx !== addrIdx) { addrIdx = idx; const cc = R.chapters[idx]; if (cc) followChapterAddress(cc.url); }
     // Close to the end of what is loaded (2 chapters left)? Start the next batch now, so you never wait.
     if (!R.loading && R.next < R.chapters.length && idx >= R.next - 2) loadNext();
     autoFree();
@@ -11900,7 +11915,7 @@ window.MF_FIX = {
   function diagnostic(extra) {
     // ROUND 21: the report now says which build it is, how Google search went last time and how the profile sync went, so a bug report shows the cause at once.
     const PF = window.MangaFlowProfiles, si = PF && PF.syncInfo ? PF.syncInfo() : null;
-    return ['MangaFlow diagnostic (build round 75)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
+    return ['MangaFlow diagnostic (build round 77)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
       'Manga page open: ' + (cur ? cur.url : '-'),
       // WHY: the reading state in the copy-for-Claude text. HOW: title, chapter number and total.
       'Reading: ' + (R.chapters && R.chapters.length ? R.title + ' | chapter ' + (R.cur + 1) + ' of ' + R.chapters.length : 'not reading'),
@@ -12523,6 +12538,7 @@ window.MF_FIX = {
   }
   // WHY: Ctrl+V / right-click Paste / long-press Paste inside the boxes never shows any bubble. HOW: with "Open the search straight after Paste" on, a paste
   // event presses Go / Read after the text is in the box. IMPROVE: none needed.
+  ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i) i.addEventListener('blur', () => { if (!reader.hidden) setTimeout(() => showTail(i), 0); }); });   // round 77: after you leave a box it shows the end of the link again
   ['addr', 'addrHero', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i) i.addEventListener('paste', () => { if (settings.goStraight) setTimeout(() => { clipAdd(i.value); submitBox(i); }, 0); }); });
   // WHY: the drop-down list. HOW: one shared #clipPop; openClip(button, input) fills it and puts it under the button (inside the
   // screen); a tap on a row fills that input; x removes one row; "Clear list" removes all; a tap outside or Escape closes it.
@@ -12945,7 +12961,7 @@ window.MF_FIX = {
   // your own touch / wheel / keys: a short pause so the page does not jump away while you read something
   ['touchstart', 'touchmove', 'wheel', 'keydown', 'pointerdown'].forEach(ev => window.addEventListener(ev, e => { if (e.target !== btn && !btn.contains(e.target)) { lastUser = Date.now(); if (on) ringOff(); } }, { passive: true }));
   // ROUND 75: scrolling UP is always you (auto scroll only goes down): note the time so the N-second pause starts again
-  window.addEventListener('scroll', () => { const y = window.scrollY; if (on && y < lastY - 3) { lastUser = Date.now(); ringOff(); } lastY = y; }, { passive: true });
+  window.addEventListener('scroll', () => { if (!on) return; const y = window.scrollY; if (y < lastY - 3) { lastUser = Date.now(); ringOff(); } lastY = y; }, { passive: true });   // ROUND 77: does nothing (and reads no layout) while auto-scroll is off - the profiler showed this listener as one of the busiest scripts
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && on) stop(); });
   window.addEventListener('mf-auto-config', () => { if (on && !reading()) stop(); });          // the setting was switched off while running
   // leaving reading mode (Home, another manga) stops it
@@ -16040,7 +16056,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 <!-- END FILE -->
 
 
-### File: `MANGAFLOW_GUIDE.md`  (171 lines)
+### File: `MANGAFLOW_GUIDE.md`  (172 lines)
 
 **Why this file exists / what it does:** Options guide: every button, shortcut, setting, server option, troubleshoot option and algorithm, with fix notes (no private names).
 
@@ -16049,7 +16065,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 76 — 2026-11-29*
+*Last updated: Round 77 — 2026-12-01*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.
@@ -16211,6 +16227,7 @@ Chapter slider, Reload wheel, Edge (Top/End) slider, Translate, Profiles. Each c
 - **Round 74: NEW auto-scroll play button (file autoscroll.js, left side under the reload wheel). Click = scroll one screen-step every N seconds (Settings > Auto-scroll button, 'every N s', default 3) until the last chapter ends; click again or Esc = pause; keeps the screen awake while running (Settings option); switch it off in Settings to hide it. The reader's address box now shows the link of the chapter you are reading.**
 - **Round 75: the link of the chapter you are reading now fills EVERY address box (start-page box, header box, phone popup box, reader box, phone pill), not only the reader box. Auto-scroll button upgraded: hides while you scroll down and returns when you scroll up (like the other buttons), waits N seconds after you scroll up / touch and then carries on by itself, countdown ring, seconds 0.5-60 in half steps (Settings only, no gear on the page).**
 - **Round 76: auto-scroll keeps the phone screen awake in two ways (Screen Wake Lock + a tiny invisible silent video as back-up, checked every 15 s); the button's message tells which one is active.**
+- **Round 77: the address box now scrolls to the END of a long link (the chapter number) so you can see it change on a phone; the link also updates after jumps from the chapter menu / keys; the auto-scroll scroll-listener does nothing while it is off (less work).**
 
 ## 8. Known open items
 - Replace/revoke any old Google key that was ever shown in a report.

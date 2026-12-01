@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 76 — 2026-11-29 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 77 — 2026-12-01 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -808,3 +808,10 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Fix (autoscroll.js only):** layer 1 = Wake Lock, asked again at once when the system releases it; layer 2 = a tiny silent black looping video (2 s, 64x64, mp4 + webm, base64 inside the file, turned into `blob:` URLs because the CSP allows `blob:` but not `data:` media) played invisibly while running (phones do not lock during video playback). Layer 2 starts when layer 1 is missing/refused; a 15-second check repairs whatever got lost; everything is released on pause/stop/end. The tip says "screen stays awake" or "(video mode)" or "could not keep the screen awake" so you can see what happened. Settings > "Keep the screen on while auto-scrolling" still switches both layers off.
 **Test:** `r76.js` MODE=lock (lock held, no video), refuse and none (video plays), drop (lock released by system -> asked again), pause releases everything, no CSP errors. Full regression not repeated (only the add-on file changed); r75/r75b re-run.
 **Limit:** a phone's "battery saver" or a very strict browser can still override both; then the tip says it could not keep the screen awake.
+
+## 4zk. Round 77 — "the link in the search bar still does not update" + "the site feels slower" (`?v=79`)
+**Report:** after round 75/76 the chapter link in the box still seemed to stay on chapter 1; the site also felt slower. Asked: mock run, debugging, check everything incl. shortcuts.
+**Link (root cause found by measuring):** the link DID change in the mock, but on a phone-width screen a long link is wider than the box and an input shows only its START (measured: 540 px of the link hidden, `scrollLeft` 0). The chapter number is at the END, so the change was invisible. Fix (app.js): `showTail(box)` scrolls the box to the end of the link whenever `followChapterAddress` writes it and again when a box loses focus while reading; the phone pill shows the start of the site + the END of the link. Second fix: the follow-code now runs whenever the chapter on screen differs from the last one written (`addrIdx`), not only when `R.cur` changes (a jump may set `R.cur` itself); `addrIdx` is reset in `startReading` and `jumpTo`.
+**Speed:** compared builds of rounds 73, 74, 75, 76 on a heavy mock (12 chapters x 14 pictures, normal and 4-6x slowed CPU, with and without auto-scroll): no real difference in load time, long tasks or frame gaps. The profiler did show the auto-scroll add-on's scroll listener among the busiest scripts although it did nothing while off: it now returns at once when auto-scroll is not running (autoscroll.js). A real-phone slowdown cannot be reproduced here; if it is still slow, send the diagnostic (Settings > Troubleshoot) right after a slow moment.
+**Shortcuts checked (r77.js, 16 checks):** N, P, C (open/pick/close the chapter menu), T (theme), Home, End, Esc (closes menu first, then leaves reading), arrow keys (setting), chapter jump from the menu, typing box not overwritten, start-page box keeps the last chapter link, no page errors.
+**Tests:** `r77.js`, `r77b.js` (long link on a phone width: tail visible), `perf.js` (speed compare, PROF=1 CPU profile) + the full regression.

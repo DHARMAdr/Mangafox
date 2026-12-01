@@ -898,7 +898,7 @@
     // time, problem, page, reading state, downloads, proxies, browser, extra details. IMPROVE: hide private parts of
     // addresses.
     const report = [
-      'MangaFlow error report (build round 75)',
+      'MangaFlow error report (build round 77)',
       'Time: ' + new Date().toString(),
       // WHY: the lines of the error report the person can copy. HOW: each line is 'Label: value'; they are joined with new
       // lines at the end.
@@ -2319,10 +2319,15 @@
   //   HOW: for each box, skip it if you are typing in it right now (focused), skip it if it already shows this link, otherwise set it. Boxes filled by code send no "input"
   //        event, so the little clear (x) buttons are refreshed by hand. Nothing else is touched (no navigation, no history change), so the working site is not affected.
   //   IMPROVE: also update the document title with the chapter name.
+  // ROUND 77: scroll a box to the END of its text. WHY: a long link is wider than a phone's box and the box shows only the START, so the chapter number at the END (the part that changes) was invisible and
+  //   the owner thought the link had not changed (measured: 540 px of the link hidden). HOW: scrollLeft = the largest value. A box that is not on screen has no width yet, so it is done again when it is
+  //   shown / loses focus (see the blur listener below). IMPROVE: show only the last part of the link in a second line.
+  function showTail(i) { try { if (i && i.scrollWidth > i.clientWidth) i.scrollLeft = i.scrollWidth; } catch { /* ignore */ } }
   function followChapterAddress(url) {
     if (!url) return;
-    ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i && document.activeElement !== i && i.value !== url) i.value = url; });
-    const pt = $('#pillText'); if (pt) pt.textContent = shortUrl(url);
+    ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i && document.activeElement !== i) { if (i.value !== url) i.value = url; showTail(i); } });
+    // ROUND 77: on a phone the pill is only ~20 letters wide, so a long link was cut at the END - exactly where the chapter number is. Show the start of the site + the END of the link.
+    const pt = $('#pillText'); if (pt) { const sh = shortUrl(url); pt.textContent = sh.length > 36 ? sh.slice(0, 14) + '…' + sh.slice(-20) : sh; }
     $$('.clearx').forEach(b => { const t = $('#' + b.dataset.for); if (t) b.hidden = !t.value; });
   }
 
@@ -4716,6 +4721,7 @@
     { const keepU2 = info.chapters[info.start] && info.chapters[info.start].url; const slug0 = ownSlug(cur.url);   // ROUND 69: last fence, for lists that came from history / background readers
       if (slug0) { const kept = info.chapters.filter(c => !isForeignLink(c.url, slug0)); if (kept.length && kept.length < info.chapters.length) { info.chapters = kept; const k2 = keepU2 ? kept.findIndex(c => c.url === keepU2) : -1; info.start = k2 >= 0 ? k2 : 0; } } }
     R = { slug: ownSlug(cur.url), gen: R.gen + 1, title: info.title, chapters: info.chapters, first: info.start, next: info.start, cur: info.start, loading: false, paused: false, seriesUrl: info.seriesUrl };
+    addrIdx = -1;   // round 77: a new reading session always re-writes the address boxes
     // WHY: Fill the chapter menu. HOW: buildChapterMenu().
     buildChapterMenu();
     // WHY: Clear old content. HOW: empty the stream, hide the end message, update the download bar.
@@ -5410,7 +5416,7 @@
   // IMPROVE: Keep a few chapters above for scrolling up.
   async function jumpTo(i) {                         // restart the stream at chapter i
     holdUiFor(2500);
-    R.gen++; R.first = i; R.next = i; R.cur = i; R.loading = false; R.paused = false;
+    R.gen++; R.first = i; R.next = i; R.cur = i; R.loading = false; R.paused = false; addrIdx = -1;   // round 77: a jump re-writes the address boxes
     // WHY: start from a clean reading area. HOW: empty the stream, hide the end banner and refresh the bars.
     stream.innerHTML = ''; $('#theEnd').hidden = true; updateDlBar(); updatePrevBar();
     window.scrollTo(0, 0); lastY = 0;
@@ -5674,7 +5680,7 @@
   // WHY: Variables the scroll code needs to remember between events. HOW: lastY is the last scroll position; upAcc and
   // downAcc add up small moves; lastInput is the time of the last real user input; holdUi blocks hiding for a moment;
   // saveTimer and ticking limit work. IMPROVE: Group them in one object.
-  let lastY = 0, upAcc = 0, downAcc = 0, lastInput = 0, holdUi = 0, saveTimer, ticking = false;
+  let lastY = 0, upAcc = 0, downAcc = 0, lastInput = 0, holdUi = 0, saveTimer, ticking = false, addrIdx = -1;   // round 77: addrIdx = chapter whose link is in the address boxes
   // ROUND 39 — PERFORMANCE FIX: remembers the chapter + time of the last history save so updateCurrent() (below) can
   // skip re-saving when nothing really changed. See the full explanation where these are used.
   let lastSavedIdx = -1, lastSavedAt = 0;
@@ -5742,9 +5748,11 @@
     // WHY: the chapter on screen changed. HOW: remember it, update the title line and the current mark in the menu.
     if (idx !== R.cur) {
       R.cur = idx; $('#rSub').textContent = labelFor(idx); markCurrent(); setTimeout(keeperTick, 0);
-      // ROUND 74: the address box follows the chapter AT ONCE (rememberChapter below only runs after the scrolling has paused for 600 ms, which never happens while auto-scroll runs every second)
-      { const cc = R.chapters[idx]; if (cc) followChapterAddress(cc.url); }   // round 75: every address box, not only the reader one
     }   // round 63: start the next pictures now
+    // ROUND 77: the address boxes follow the chapter on screen WHATEVER moved it. WHY: round 74/75 did this only inside the "R.cur changed" branch above, but a jump from the chapter menu,
+    //   the slider or a key sets R.cur by itself (see the jump function), so this branch never ran and the boxes kept the old link. HOW: remember the last chapter written (addrIdx, reset in
+    //   startReading / the jump) and write when the chapter on screen is a different one; a cheap number compare per frame. rememberChapter below does not need to be involved.
+    if (idx !== addrIdx) { addrIdx = idx; const cc = R.chapters[idx]; if (cc) followChapterAddress(cc.url); }
     // Close to the end of what is loaded (2 chapters left)? Start the next batch now, so you never wait.
     if (!R.loading && R.next < R.chapters.length && idx >= R.next - 2) loadNext();
     autoFree();
@@ -8045,7 +8053,7 @@
   function diagnostic(extra) {
     // ROUND 21: the report now says which build it is, how Google search went last time and how the profile sync went, so a bug report shows the cause at once.
     const PF = window.MangaFlowProfiles, si = PF && PF.syncInfo ? PF.syncInfo() : null;
-    return ['MangaFlow diagnostic (build round 75)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
+    return ['MangaFlow diagnostic (build round 77)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
       'Manga page open: ' + (cur ? cur.url : '-'),
       // WHY: the reading state in the copy-for-Claude text. HOW: title, chapter number and total.
       'Reading: ' + (R.chapters && R.chapters.length ? R.title + ' | chapter ' + (R.cur + 1) + ' of ' + R.chapters.length : 'not reading'),
@@ -8668,6 +8676,7 @@
   }
   // WHY: Ctrl+V / right-click Paste / long-press Paste inside the boxes never shows any bubble. HOW: with "Open the search straight after Paste" on, a paste
   // event presses Go / Read after the text is in the box. IMPROVE: none needed.
+  ['addrHero', 'addr', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i) i.addEventListener('blur', () => { if (!reader.hidden) setTimeout(() => showTail(i), 0); }); });   // round 77: after you leave a box it shows the end of the link again
   ['addr', 'addrHero', 'addr2', 'rdAddr'].forEach(id => { const i = $('#' + id); if (i) i.addEventListener('paste', () => { if (settings.goStraight) setTimeout(() => { clipAdd(i.value); submitBox(i); }, 0); }); });
   // WHY: the drop-down list. HOW: one shared #clipPop; openClip(button, input) fills it and puts it under the button (inside the
   // screen); a tap on a row fills that input; x removes one row; "Clear list" removes all; a tap outside or Escape closes it.

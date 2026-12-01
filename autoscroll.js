@@ -181,7 +181,7 @@
   // your own touch / wheel / keys: a short pause so the page does not jump away while you read something
   ['touchstart', 'touchmove', 'wheel', 'keydown', 'pointerdown'].forEach(ev => window.addEventListener(ev, e => { if (e.target !== btn && !btn.contains(e.target)) { lastUser = Date.now(); if (on) ringOff(); } }, { passive: true }));
   // ROUND 75: scrolling UP is always you (auto scroll only goes down): note the time so the N-second pause starts again
-  window.addEventListener('scroll', () => { const y = window.scrollY; if (on && y < lastY - 3) { lastUser = Date.now(); ringOff(); } lastY = y; }, { passive: true });
+  window.addEventListener('scroll', () => { if (!on) return; const y = window.scrollY; if (y < lastY - 3) { lastUser = Date.now(); ringOff(); } lastY = y; }, { passive: true });   // ROUND 77: does nothing (and reads no layout) while auto-scroll is off - the profiler showed this listener as one of the busiest scripts
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && on) stop(); });
   window.addEventListener('mf-auto-config', () => { if (on && !reading()) stop(); });          // the setting was switched off while running
   // leaving reading mode (Home, another manga) stops it
