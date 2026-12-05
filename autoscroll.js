@@ -114,6 +114,8 @@
     try { if (vid) { vid.pause(); vid.remove(); vid = null; } vidUrls.forEach(u => URL.revokeObjectURL(u)); vidUrls = []; } catch { /* ignore */ }
   }
   async function wake(want) {
+    // ROUND 78: inside the installed Android app the phone's own "keep screen on" flag is used (the only way that always works, also in Opera-like browsers). The app provides window.MFNative.
+    try { if (window.MFNative && window.MFNative.keepAwake) { window.MFNative.keepAwake(!!want && cfg().awake !== false); if (want) { awakeHow = 'lock'; return; } } } catch { /* fall back to the web ways below */ }
     try {
       if (!want) {
         clearInterval(watchdog); watchdog = 0; awakeHow = '';
@@ -134,15 +136,23 @@
       videoOn(); awakeHow = (vid && !vid.paused) ? 'video' : awakeHow;
     } catch { /* never let keep-awake stop the scrolling */ }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(true); });   // the browser drops the lock when the tab hides: ask again
+  // ROUND 78: STOP when the phone is locked or you switch to another app/tab. WHY: it kept scrolling unseen in the background. HOW: the page becomes "hidden" (visibilitychange / pagehide / freeze)
+  //   -> stop() at once; press the button again to continue. IMPROVE: offer "resume when I come back" as a setting.
+  const hiddenStop = () => { if (on) stop('Auto scroll stopped (screen locked or app switched)'); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenStop(); });
+  window.addEventListener('pagehide', hiddenStop);
+  document.addEventListener('freeze', hiddenStop);
 
   /* ---------- the scroll step ---------- */
   function atBottom() { return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8; }
+  let dueAt = 0;                                           // round 78: when the next step should run
   function step() {
     timer = 0;
     if (!on) return;
     if (!reading()) { stop(); return; }                    // left reading mode / switched off in Settings
-    if (document.hidden) { schedule(); return; }           // tab hidden: try again next round
+    if (document.hidden) { hiddenStop(); return; }          // round 78: hidden = stop (was: wait)
+    // ROUND 78: some phone browsers (Opera Mobile) freeze timers while locked and never say "hidden". A step that arrives MUCH later than planned means the page was asleep -> stop.
+    if (dueAt && Date.now() - dueAt > 3500) { stop('Auto scroll stopped (screen was off or app was switched)'); return; }
     const wait = clampSecs(cfg().secs) * 1000, idle = Date.now() - lastUser;
     if (idle < wait - 30) { schedule(wait - idle); return; }   // ROUND 75: you acted less than N seconds ago -> wait for the rest of the N seconds, then carry on
     if (atBottom()) {
@@ -156,7 +166,7 @@
     }
     schedule();
   }
-  function schedule(ms) { clearTimeout(timer); if (ms == null) ms = clampSecs(cfg().secs) * 1000; if (on) ringRun(ms); timer = setTimeout(step, ms); }
+  function schedule(ms) { clearTimeout(timer); if (ms == null) ms = clampSecs(cfg().secs) * 1000; if (on) ringRun(ms); dueAt = Date.now() + ms; timer = setTimeout(step, ms); }
 
   function start() {
     if (on || !reading()) return;
@@ -165,7 +175,7 @@
     say('Auto scroll on · every ' + clampSecs(cfg().secs) + ' s', 2200);
     wake(true);
     if (cfg().awake !== false) setTimeout(() => { if (on) say(awakeHow === 'lock' ? 'Auto scroll on · screen stays awake' : awakeHow === 'video' ? 'Auto scroll on · screen stays awake (video mode)' : 'Auto scroll on · could not keep the screen awake', 2600); }, 700);
-    clearTimeout(timer); timer = setTimeout(step, 400);    // the first little scroll comes almost at once, then every N seconds
+    clearTimeout(timer); dueAt = Date.now() + 400; timer = setTimeout(step, 400);    // the first little scroll comes almost at once, then every N seconds
     lastY = window.scrollY;
   }
   function stop(msg) {

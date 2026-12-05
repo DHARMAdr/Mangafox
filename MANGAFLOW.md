@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 77 — 2026-12-01 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 78 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -815,3 +815,13 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Speed:** compared builds of rounds 73, 74, 75, 76 on a heavy mock (12 chapters x 14 pictures, normal and 4-6x slowed CPU, with and without auto-scroll): no real difference in load time, long tasks or frame gaps. The profiler did show the auto-scroll add-on's scroll listener among the busiest scripts although it did nothing while off: it now returns at once when auto-scroll is not running (autoscroll.js). A real-phone slowdown cannot be reproduced here; if it is still slow, send the diagnostic (Settings > Troubleshoot) right after a slow moment.
 **Shortcuts checked (r77.js, 16 checks):** N, P, C (open/pick/close the chapter menu), T (theme), Home, End, Esc (closes menu first, then leaves reading), arrow keys (setting), chapter jump from the menu, typing box not overwritten, start-page box keeps the last chapter link, no page errors.
 **Tests:** `r77.js`, `r77b.js` (long link on a phone width: tail visible), `perf.js` (speed compare, PROF=1 CPU profile) + the full regression.
+
+## 4zl. Round 78 — slow opening, chapters stopping at 2-3, auto-scroll vs. lock, install as app + share sheet, standalone apps (`?v=80`)
+- **Reading mode opened late (7-8 s).** Cause: `analyze()` waited for `loadSeriesList` (up to ~40 guessed series addresses, one after another) and the round-72 hole check before returning. Fix: that work is now `improve()`; it gets a 1.2 s head start (fast sites still open with the full list), otherwise the reader opens at once with the quick list and `startReading()` swaps the better list in when `improve()` ends (boxes are re-numbered by their address, `R.cur/first/next` recalculated, a newer session `R.gen` is ignored). Mock: reader opens in ~1.9 s (was ~7.5 s).
+- **Reading stopped after chapter 2/3** on sites whose addresses are `/<name>-N/` (no word "chapter", no list page). Fix: `tailNum()` + `findStep` fallback follow the page's own Next/Prev link when it has the same address stem and the number goes up/down. Mock (`r78a.js`): 6/6 chapters.
+- **Small speed-ups:** `img.onload` no longer measures height when scroll anchoring works; `requestFill` waits 200 ms (was 60); pending-picture count only counts near chapters.
+- **Auto-scroll now STOPS** when the page is hidden (screen lock, app switch): `visibilitychange`, `pagehide`, `freeze`, and a late-step check (timer more than 3.5 s late = the page was asleep, for browsers that never say "hidden"). Press the button again to continue. In the Android app the phone's own keep-screen-on flag is used (`window.MFNative.keepAwake`). Test: `r78b.js`.
+- **Install as app + Share sheet:** `manifest.webmanifest` (with `share_target`), `sw.js` (network first), `pwa.js` (registers it), icons. A shared link arrives as `?url=` or inside `?text=`; `sharedLink()` in app.js finds the first http(s) link and opens it. Test: `r78c.js`.
+- **Standalone apps (Mangat1 only):** `.github/workflows/build-apps.yml`, `apps/desktop` (Electron: Windows/Mac/Linux), `apps/android` (Capacitor + `MainActivity.java` with Share entry and keep-awake bridge). "Check for updates" button in Settings (pwa.js) and in the desktop menu reads the newest GitHub release of the app repo. NOT yet built or tested on a real phone/PC (the workspace has no Android/Windows tooling). iOS needs an Apple developer account and a Mac build: not included.
+- Open items: roliascan "not shown in reading mode" false alarm; hiperdex hotlinked images; a mirror fallback for sites that block fetching; translation quality (needs a sample + language pair).
+- Regression after the change: a1 48, a2 50, a3 82 PASS, kings reup/gap OK, mgeko OK.

@@ -67,7 +67,7 @@ The complete stylesheet is Part C, file `style.css` (about 1,400 lines, every ru
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 77 — 2026-12-01 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 78 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -882,6 +882,16 @@ Paste this file at the start of a new session to give Claude full context. Then 
 **Shortcuts checked (r77.js, 16 checks):** N, P, C (open/pick/close the chapter menu), T (theme), Home, End, Esc (closes menu first, then leaves reading), arrow keys (setting), chapter jump from the menu, typing box not overwritten, start-page box keeps the last chapter link, no page errors.
 **Tests:** `r77.js`, `r77b.js` (long link on a phone width: tail visible), `perf.js` (speed compare, PROF=1 CPU profile) + the full regression.
 
+## 4zl. Round 78 — slow opening, chapters stopping at 2-3, auto-scroll vs. lock, install as app + share sheet, standalone apps (`?v=80`)
+- **Reading mode opened late (7-8 s).** Cause: `analyze()` waited for `loadSeriesList` (up to ~40 guessed series addresses, one after another) and the round-72 hole check before returning. Fix: that work is now `improve()`; it gets a 1.2 s head start (fast sites still open with the full list), otherwise the reader opens at once with the quick list and `startReading()` swaps the better list in when `improve()` ends (boxes are re-numbered by their address, `R.cur/first/next` recalculated, a newer session `R.gen` is ignored). Mock: reader opens in ~1.9 s (was ~7.5 s).
+- **Reading stopped after chapter 2/3** on sites whose addresses are `/<name>-N/` (no word "chapter", no list page). Fix: `tailNum()` + `findStep` fallback follow the page's own Next/Prev link when it has the same address stem and the number goes up/down. Mock (`r78a.js`): 6/6 chapters.
+- **Small speed-ups:** `img.onload` no longer measures height when scroll anchoring works; `requestFill` waits 200 ms (was 60); pending-picture count only counts near chapters.
+- **Auto-scroll now STOPS** when the page is hidden (screen lock, app switch): `visibilitychange`, `pagehide`, `freeze`, and a late-step check (timer more than 3.5 s late = the page was asleep, for browsers that never say "hidden"). Press the button again to continue. In the Android app the phone's own keep-screen-on flag is used (`window.MFNative.keepAwake`). Test: `r78b.js`.
+- **Install as app + Share sheet:** `manifest.webmanifest` (with `share_target`), `sw.js` (network first), `pwa.js` (registers it), icons. A shared link arrives as `?url=` or inside `?text=`; `sharedLink()` in app.js finds the first http(s) link and opens it. Test: `r78c.js`.
+- **Standalone apps (Mangat1 only):** `.github/workflows/build-apps.yml`, `apps/desktop` (Electron: Windows/Mac/Linux), `apps/android` (Capacitor + `MainActivity.java` with Share entry and keep-awake bridge). "Check for updates" button in Settings (pwa.js) and in the desktop menu reads the newest GitHub release of the app repo. NOT yet built or tested on a real phone/PC (the workspace has no Android/Windows tooling). iOS needs an Apple developer account and a Mac build: not included.
+- Open items: roliascan "not shown in reading mode" false alarm; hiperdex hotlinked images; a mirror fallback for sites that block fetching; translation quality (needs a sample + language pair).
+- Regression after the change: a1 48, a2 50, a3 82 PASS, kings reup/gap OK, mgeko OK.
+
 
 
 ---
@@ -890,7 +900,7 @@ Paste this file at the start of a new session to give Claude full context. Then 
 Each file has: a short introduction (why it exists), then the code between BEGIN/END markers. The code is the real file, byte for byte.
 
 
-### File: `index.html`  (674 lines)
+### File: `index.html`  (677 lines)
 
 **Why this file exists / what it does:** The page itself (Page 1 start page, Page 2 site view frame, Page 3 reading mode, all dialogs and settings). Loads every other file in a fixed order.
 
@@ -927,6 +937,8 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
 
   <!-- WHY: colours the phone's browser bar to match the site. app.js updates it when the theme changes. -->
   <meta name="theme-color" content="#ffffff">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
 
   <!-- WHY: stops the browser sending OUR address as "Referer" to image servers.
        Many manga hosts refuse images when the Referer is a different site.
@@ -959,17 +971,17 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
        carriers/browsers, can keep serving an OLD cached copy of style.css / app.js / profiles.js / etc. for a
        while after a new version is deployed, because every round reused the exact same file name and address,
        which is the one thing a cache uses to decide "have I already got this?". WHY the fix: every local
-       stylesheet/script tag below now ends in "?v=79" — changing that number is a tiny edit to THIS file, but it
+       stylesheet/script tag below now ends in "?v=80" — changing that number is a tiny edit to THIS file, but it
        makes the browser treat it as a brand-new address it has never cached before, forcing a fresh download
        every time, with no stale leftovers possible, regardless of how long a phone or carrier would otherwise
-       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=79" below to the new round's number
+       hold onto the old copy. HOW TO KEEP THIS WORKING: bump every "?v=80" below to the new round's number
        whenever ANY of these specific files changes in a future round (a quick find-and-replace) — Claude will
        keep doing this automatically going forward. IMPROVE: a build step that computes this automatically from
        each file's own content hash, so it can never be forgotten by hand. -->
-  <link rel="stylesheet" href="style.css?v=79">
+  <link rel="stylesheet" href="style.css?v=80">
   <!-- ROUND 29: boot.js runs BEFORE the first paint. WHY: so a refresh / reopen shows the cover "Reopening where you were..." (below) and the saved dark theme at once,
        instead of flashing the start page while the big app.js loads. HOW: it only reads the address and the saved settings. IMPROVE: none needed. It is safe to remove (the flash returns). -->
-  <script src="boot.js?v=79"></script>
+  <script src="boot.js?v=80"></script>
 </head>
 <body data-side="right">
 
@@ -1546,27 +1558,28 @@ Each file has: a short introduction (why it exists), then the code between BEGIN
   </dialog>
 
   <!-- pdfmaker.js must come BEFORE app.js (app.js uses MangaPDFLib). -->
-  <script src="pdfmaker.js?v=79"></script>
+  <script src="pdfmaker.js?v=80"></script>
   <!-- ROUND 11 (OPTIONAL): the texts of the troubleshoot guide. Without this file the guide is empty; the checks still work. Load it BEFORE app.js. -->
-  <script src="troubleshoot-data.js?v=79"></script>
-  <script src="app.js?v=79"></script>
+  <script src="troubleshoot-data.js?v=80"></script>
+  <script src="app.js?v=80"></script>
   <!-- ROUND 10 (OPTIONAL): the chapter slider on the right edge. Delete this one line (or the file) and the slider is simply gone;
        nothing else needs it. It talks to app.js only through the browser event "mf-chapter-step". -->
-  <script src="chapter-slider.js?v=79"></script>
+  <script src="chapter-slider.js?v=80"></script>
   <!-- ROUND 11 (OPTIONAL): the reload wheel on the left edge (turn right = reload this chapter, turn left = reload all). Same rule:
        delete this line (or the file) and it is gone. It talks to app.js only through the event "mf-reload". -->
-  <script src="reload-wheel.js?v=79"></script>
+  <script src="reload-wheel.js?v=80"></script>
   <!-- ROUND 74 (OPTIONAL): the auto-scroll play button under the reload wheel. Delete this line (or the file) and it is gone; Settings then simply has an unused switch.
        It talks to app.js only through window.MangaFlowAutoCfg, the event "mf-auto-config" and window.MangaFlowReaderInfo(). -->
-  <script src="autoscroll.js?v=79"></script>
+  <script src="autoscroll.js?v=80"></script>
   <!-- ROUND 18 (OPTIONAL): the Top / End slider on the left edge, above the reload wheel. Delete this line (or the file) and the Top / End keys stay. -->
-  <script src="edge-slider.js?v=79"></script>
+  <script src="edge-slider.js?v=80"></script>
   <!-- ROUND 32 (OPTIONAL): the Translate button (文A, left edge) and its engine. It needs the folder ocr/ (text reader + language files). Delete this line and the
        button, the Settings tab and every translation feature are simply gone; nothing else needs it. It talks to app.js only through the events mf-settings,
        mf-settings-set and mf-translate-problem. -->
-  <script src="translate.js?v=79"></script>
+  <script src="translate.js?v=80"></script>
   <!-- ROUND 13: optional profile icon + sign-in + admin view (delete this line and profiles.js to remove the feature) -->
-  <script src="profiles.js?v=79"></script>
+  <script src="profiles.js?v=80"></script>
+  <script src="pwa.js?v=80"></script>
 </body>
 </html>
 ~~~~~~
@@ -3854,7 +3867,7 @@ window.MF_FIX = {
 <!-- END FILE -->
 
 
-### File: `app.js`  (8767 lines)
+### File: `app.js`  (8815 lines)
 
 **Why this file exists / what it does:** THE MAIN PROGRAM (about 7,800 lines): proxies and fetching, page analysis, chapter detection, the mini-browser (Page 2), reading mode (Page 3), downloads, settings, keyboard shortcuts, error reports, the chapter audit and the button bridge.
 
@@ -4760,7 +4773,7 @@ window.MF_FIX = {
     // time, problem, page, reading state, downloads, proxies, browser, extra details. IMPROVE: hide private parts of
     // addresses.
     const report = [
-      'MangaFlow error report (build round 77)',
+      'MangaFlow error report (build round 78)',
       'Time: ' + new Date().toString(),
       // WHY: the lines of the error report the person can copy. HOW: each line is 'Label: value'; they are joined with new
       // lines at the end.
@@ -8072,13 +8085,33 @@ window.MF_FIX = {
      IMPROVE: use the chapter list order instead of numbers for sites that number chapters strangely. */
   // WHY: Find the next (dir 1) or previous (dir -1) chapter address. HOW: first findNavLinks, then a fallback search over
   // links. IMPROVE: use list order for odd numbering.
+  // ROUND 78: "<folder>/<words>-<number>" at the very end of an address (no chapter word). stem = everything before the number, so two addresses of one manga have the same stem.
+  function tailNum(u) {
+    try {
+      const p = decodeURIComponent(new URL(u).pathname).replace(/\/+$/, ''), i = p.lastIndexOf('/'), last = p.slice(i + 1);
+      const m = /^(.*[-_])(\d{1,4})(?:[._-](\d{1,2}))?$/.exec(last); if (!m || m[1].length < 4) return null;
+      return { stem: p.slice(0, i + 1) + m[1], num: parseFloat(m[2] + (m[3] ? '.' + m[3] : '')) };
+    } catch { return null; }
+  }
   function findStep(doc, base, curUrl, dir) {
     // WHY: Variables for the current address and number. HOW: set below.
     let cu, curNum;
     // WHY: Get the current chapter number. HOW: parse the path; error returns null.
     try { cu = new URL(curUrl); curNum = numFrom(decodeURIComponent(cu.pathname)); } catch { return null; }
-    // WHY: Cannot step without a number. HOW: return null.
-    if (curNum == null) return null;
+    // ROUND 78 - ADDRESSES WITHOUT THE WORD "chapter" (reported: arenascan "This is the Law": /this-is-the-law-1/, /this-is-the-law-2/ ... only 2 chapters were ever found, the report said
+    //   "Next link on the page: .../this-is-the-law-3/" but "Next chapter guess: none").
+    //   ROOT CAUSE: numFrom() only knows a number that follows a chapter word (chapter / chap / ch / episode / ep). "...-law-2" has none, so curNum was null and this function gave up even though
+    //   findNavLinks() had found the right next link. HOW: a second rule for these sites: the last part of both addresses is "<same words>-<number>" and the number goes the right way.
+    //   Nothing changes for any address that has a chapter word (the old code below runs first for them). IMPROVE: use the same rule in numFrom so the chapter menu shows the number.
+    if (curNum == null) {
+      const ct = tailNum(curUrl); if (!ct) return null;
+      const nav0 = findNavLinks(doc, base, curUrl);
+      const pickTail = u => { const t = u && tailNum(u); return t && t.stem === ct.stem && (dir > 0 ? t.num > ct.num : t.num < ct.num) ? { url: String(u).split('#')[0], title: '', num: t.num } : null; };
+      const g = pickTail(dir > 0 ? nav0.next : nav0.prev); if (g) return g;
+      const rel0 = dir > 0 ? '[rel~="next"]' : '[rel~="prev"]', word0 = dir > 0 ? /next/i : /prev/i, re0 = dir > 0 ? /^\s*next\b/i : /^\s*(?:[«‹←<]\s*)?(prev|previous)\b/i;
+      for (const a of $$('a[href]', doc).filter(a => a.matches(rel0) || re0.test(a.textContent) || word0.test(a.className))) { const u = absUrl(a.getAttribute('href') || '', base); const r = u && pickTail(u); if (r) return r; }
+      return null;
+    }
     // WHY: Remember the manga identity. HOW: seriesKey of the current address.
     const key = seriesKey(curUrl);
     // WHY: Check a candidate is a good step. HOW: its number must be higher (next) or lower (prev) than now, and the manga
@@ -8149,37 +8182,42 @@ window.MF_FIX = {
     // ROUND 28: a chapter page that only lists a few chapters (usually just its Previous and Next buttons) is not the whole list either. WHY: on mgread.io chapter 1 and 2 showed
     // 2 chapters. HOW: fewer than 4 chapters = also look for the series page. loadSeriesList only replaces the list when its own list is better. IMPROVE: make the 4 a setting.
     const small = isChapter && chapters.length < 4;
-    // WHY: If the list is missing or incomplete, search for a better one. HOW: enter this block.
-    if (isChapter && (chapters.length < 2 || incomplete || small)) {
-      // WHY: Run the four ways. HOW: loadSeriesList; a failure becomes null.
-      let threw = false;
-      let r = await loadSeriesList(doc, base, url).catch(() => { threw = true; return null; });
-      // ROUND 72: if the lookup FAILED (network hiccup, not "this site has no list") ask once more after a short wait. WHY: the report had a list of only 4 chapters because the series page could not be
-      //   reached once. HOW: one retry after 1.5 s, only after an error. IMPROVE: let the background upgrade the list later without a reload.
-      if (!r && threw) { await new Promise(res => setTimeout(res, 1500)); r = await loadSeriesList(doc, base, url).catch(() => null); }
-      if (r && r.missed && r.missed.length) toast('Chapter-list page ' + r.missed.join(', ') + ' could not be loaded, so a few chapters may be missing.');   // round 28
-      // WHY: Use the new list only if it is better. HOW: more chapters, or more earlier ones.
-      if (r && (r.chapters.length > chapters.length || earlier(r.chapters) > earlier(chapters))) {
-        // WHY: Switch to the new list. HOW: take chapters, title and parent address.
-        chapters = r.chapters; title = r.title || title; seriesUrl = r.parent;
-      }
-      // WHY: Reset the status text. HOW: setBusy.
-      setBusy('Detecting chapters…');
-    }
-    // ROUND 72 - A HOLE AROUND THE CHAPTER YOU OPEN. WHY: some Madara sites (manhuatop.org) show only the newest ~50 chapters plus chapter 1 on the series page: opening chapter 65 gave 1, 65, 365, 366 ...
-    //   so "next chapter" jumped from 65 to 365. HOW: when the nearest listed chapters on either side are more than 30 numbers away, the site's own full list (ajax/chapters) is asked for and used if it is
-    //   longer. IMPROVE: fill a remaining hole by guessing, as the gap finder does for small holes.
-    if (isChapter && curNum0 != null && chapters.length >= 2) {
-      const others = chapters.filter(x => x.num != null && x.num !== curNum0).map(x => x.num);
+    // ROUND 78 - DO NOT MAKE THE READER WAIT. WHY: finding the full chapter list can mean ~40 guessed addresses one after the other (up to 8 s); the person stared at the
+    //   site page instead of reading mode. HOW: the slow search lives in improve(). We give it a short head start (1.2 s: fast sites still open with the full list), then open the reader
+    //   with the quick list (nav links / numbers from the address) and let improve() finish in the background; startReading() swaps the better list in. IMPROVE: make 1.2 s a setting.
+    const holeNear = chs => {                                            // round 72 test: big hole around the chapter you opened?
+      if (curNum0 == null || chs.length < 2) return false;
+      const others = chs.filter(x => x.num != null && x.num !== curNum0).map(x => x.num);
       const lo = Math.max(-Infinity, ...others.filter(v => v < curNum0)), hi = Math.min(Infinity, ...others.filter(v => v > curNum0));
-      if ((isFinite(hi) && hi - curNum0 > 30) || (isFinite(lo) && curNum0 - lo > 30)) {
+      return (isFinite(hi) && hi - curNum0 > 30) || (isFinite(lo) && curNum0 - lo > 30);
+    };
+    const improve = async (chs0) => {
+      let chs = chs0, ttl = title, ser = seriesUrl;
+      if (chs.length < 2 || incomplete || small) {
+        let threw = false;
+        let r = await loadSeriesList(doc, base, url).catch(() => { threw = true; return null; });
+        // ROUND 72: one retry after a short wait when the lookup FAILED (network hiccup).
+        if (!r && threw) { await new Promise(res => setTimeout(res, 1500)); r = await loadSeriesList(doc, base, url).catch(() => null); }
+        if (r && r.missed && r.missed.length) toast('Chapter-list page ' + r.missed.join(', ') + ' could not be loaded, so a few chapters may be missing.');   // round 28
+        // Use the new list only if it is better: more chapters, or more earlier ones.
+        if (r && (r.chapters.length > chs.length || earlier(r.chapters) > earlier(chs))) { chs = r.chapters; ttl = r.title || ttl; ser = r.parent; }
+      }
+      // ROUND 72 - A HOLE AROUND THE CHAPTER YOU OPEN (manhuatop.org lists only the newest ~50 plus chapter 1): ask the site's own full list (ajax/chapters) and use it if longer.
+      if (holeNear(chs)) {
         try {
-          setBusy('Loading the full chapter list…');
-          const ser = seriesUrl || url.replace(/[^/]+\/?$/, '');
-          const full = await ajaxChapterList(doc, base, ser, url, true);
-          if (full.chapters.length > chapters.length) chapters = full.chapters;
+          const full = await ajaxChapterList(doc, base, ser || url.replace(/[^/]+\/?$/, ''), url, true);
+          if (full.chapters.length > chs.length) chs = full.chapters;
         } catch { /* keep the list we have */ }
-        setBusy('Detecting chapters…');
+      }
+      return { chapters: chs, title: ttl, seriesUrl: ser };
+    };
+    let upgrade = null;
+    if (isChapter && (chapters.length < 2 || incomplete || small || holeNear(chapters))) {
+      upgrade = improve(chapters.slice()).catch(() => null);
+      const quick = await Promise.race([upgrade, new Promise(res => setTimeout(() => res('slow'), 1200))]);
+      if (quick !== 'slow') {                                            // fast site: use the answer right now, nothing left for the background
+        upgrade = null;
+        if (quick) { chapters = quick.chapters; title = quick.title; seriesUrl = quick.seriesUrl; }
       }
     }
     // WHY: Last resort. HOW: if still under 2 chapters, build guessed ones with synthesizeChapters.
@@ -8213,7 +8251,7 @@ window.MF_FIX = {
         i = chapters.findIndex(c => c.url === url);
       }
       // WHY: Give the result for a chapter page. HOW: object with title, chapters, start and series address.
-      return { title, chapters, start: i, seriesUrl };
+      return { title, chapters, start: i, seriesUrl, upgrade };
     }
     // WHY: Series page with no list in the page. HOW: ask the site's ajax list.
     if (chapters.length < 2) chapters = (await ajaxChapterList(doc, base, url, url, false)).chapters;
@@ -8608,6 +8646,24 @@ window.MF_FIX = {
     readingTip();
     // ROUND 55: check the added chapters and the whole list in the background; any problem is reported by itself.
     const auditGen = R.gen; verifyChapterList(auditGen);
+    // ROUND 78: the better chapter list (found in the background) is swapped in as soon as it arrives. WHY: the reader opened with only the quick list. HOW: same fences as above
+    //   (gap filler, foreign-link filter), keep the chapter you are on, then rebuild the menu. A newer reading session (gen changed) simply ignores the answer.
+    if (info.upgrade) info.upgrade.then(up => {
+      if (!up || R.gen !== auditGen || !up.chapters || up.chapters.length <= R.chapters.length) return;
+      const curU = R.chapters[R.cur] && R.chapters[R.cur].url;
+      let list = fillChapterGaps(up.chapters, Math.max(0, up.chapters.findIndex(c => sameUrl(c.url, curU))));
+      const sl = ownSlug(cur.url);
+      if (sl) { const kept = list.filter(c => !isForeignLink(c.url, sl)); if (kept.length) list = kept; }
+      const ix = list.findIndex(c => sameUrl(c.url, curU)); if (ix < 0) return;
+      // every chapter box already on the page must exist in the new list, because the boxes are numbered by position (data-index); if one is missing we keep the old list (safe)
+      const boxes = $$('#stream .chapter'), map = boxes.map(b => list.findIndex(c => c.url === b.dataset.url || sameUrl(c.url, b.dataset.url)));
+      if (map.some(k => k < 0)) return;
+      boxes.forEach((b, n) => { b.dataset.index = map[n]; });          // re-number the boxes to the new positions
+      const idxs = map.slice().sort((a, b) => a - b);
+      R.chapters = list; R.cur = ix; R.first = idxs.length ? idxs[0] : ix; R.next = idxs.length ? idxs[idxs.length - 1] + 1 : ix + 1;
+      if (up.seriesUrl) R.seriesUrl = up.seriesUrl;
+      buildChapterMenu(); updatePrevBar(); verifyChapterList(auditGen);
+    });
     // WHY: Load the first batch. HOW: wait for loadNext().
     await loadNext();
     // WHY: Tell the caller it worked. HOW: return true.
@@ -8967,7 +9023,7 @@ window.MF_FIX = {
     img.onload = () => {
       img._done = true; img._failed = false; img._healing = false;                // round 29d: the keeper sees this picture is fine now
       if (img._eagerAt && !img._healN && !img._stalled) preloadGood(Date.now() - img._eagerAt); requestFill();   // ROUND 69: measure the load time, free the slot at once
-      const h0 = img.offsetHeight;                                           // height with the grey placeholder
+      const h0 = ANCHOR_OK ? 0 : img.offsetHeight;                           // height with the grey placeholder. ROUND 78: read ONLY when needed - reading offsetHeight forces the browser to lay out the whole page, and this ran for every one of hundreds of pictures (measured: the busiest function of the reader)
       img.classList.add('loaded');
       if (!ANCHOR_OK && img.getBoundingClientRect().bottom <= 0) window.scrollBy(0, img.offsetHeight - h0);   // keep the view still
     };
@@ -9085,7 +9141,7 @@ window.MF_FIX = {
   function preloadBad() { preload.okRun = 0; preload.slots = Math.max(3, Math.floor((preload.slots || 6) * 0.75)); }
   function requestFill() {                                                                           // called by finished pictures
     if (preload.timer) return;
-    preload.timer = setTimeout(() => { preload.timer = 0; try { if (reader.hidden || !R || !R.chapters || !keeperOn()) return; const secs = $$('.chapter', stream), imgs = secs.flatMap(x => $$('img.page', x)); preloadFill(secs, imgs, Date.now(), R.cur, keeperAhead(), window.innerWidth <= 700); } catch { /* never break reading */ } }, 60);
+    preload.timer = setTimeout(() => { preload.timer = 0; try { if (reader.hidden || !R || !R.chapters || !keeperOn()) return; const secs = $$('.chapter', stream), imgs = secs.flatMap(x => $$('img.page', x)); preloadFill(secs, imgs, Date.now(), R.cur, keeperAhead(), window.innerWidth <= 700); } catch { /* never break reading */ } }, 200);   // ROUND 78: 200 ms (was 60): each refill looks at every picture, so many pictures finishing together made hundreds of refills a second
   }
   function preloadFill(secs, imgs, now, cur, ahead, small) {
     if (ahead <= 0) return;
@@ -9099,7 +9155,8 @@ window.MF_FIX = {
     // ROUND 69e: FIRST PICTURES FIRST. Until 3 pictures of the stream are fully loaded, only 2 extra pictures may download: the ones you are looking at get the whole line (measured: first pictures 7.4 s -> faster).
     let limit = preloadSlots(small); if (imgs.filter(i => i._done).length < 2) limit = Math.min(limit, 3);     // ROUND 70: until 2 pictures are loaded only 3 extra ones (was: until 3, only 2)
     // ROUND 69e: NEAR FIRST. Far chapters (2 or more ahead) only get a slot when at most 2 pictures of the chapter being read and the next one are still downloading: they never fight with the page you look at.
-    let nearPending = imgs.filter(i => i._eagerAt && !i._done && !i._failed && !i._stalled && Math.abs((+(i.closest('.chapter') || { dataset: { index: cur } }).dataset.index) - cur) <= 1).length;
+    // ROUND 78: counted per chapter box (only the 2-3 near ones) instead of calling closest() on every picture of the stream.
+    let nearPending = 0; secs.forEach(x => { if (dist(x) <= 1) nearPending += $$('img.page', x).filter(i => i._eagerAt && !i._done && !i._failed && !i._stalled).length; });
     secs.filter(x => { const k = +x.dataset.index; return k >= cur && k <= cur + ahead; }).sort((a, b) => a.dataset.index - b.dataset.index).forEach(x => {
       const near = dist(x) <= 1;
       $$('img.page', x).forEach(i => {
@@ -11915,7 +11972,7 @@ window.MF_FIX = {
   function diagnostic(extra) {
     // ROUND 21: the report now says which build it is, how Google search went last time and how the profile sync went, so a bug report shows the cause at once.
     const PF = window.MangaFlowProfiles, si = PF && PF.syncInfo ? PF.syncInfo() : null;
-    return ['MangaFlow diagnostic (build round 77)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
+    return ['MangaFlow diagnostic (build round 78)', 'Time: ' + new Date().toString(), 'App page: ' + location.href, 'Browser: ' + navigator.userAgent,
       'Manga page open: ' + (cur ? cur.url : '-'),
       // WHY: the reading state in the copy-for-Claude text. HOW: title, chapter number and total.
       'Reading: ' + (R.chapters && R.chapters.length ? R.title + ' | chapter ' + (R.cur + 1) + ' of ' + R.chapters.length : 'not reading'),
@@ -12055,7 +12112,7 @@ window.MF_FIX = {
   //   address write now uses it, so after the first page opens the address is only  /Mangat0/#r=...  (reading), /Mangat0/#p=... (a site page)
   //   or just /Mangat0/ (home). IMPROVE: if more MangaFlow-only query values are added later, list them here.
   function cleanSearch() {
-    try { const sp = new URLSearchParams(location.search); sp.delete('url'); sp.delete('q'); const t = sp.toString(); return t ? '?' + t : ''; } catch { return ''; }
+    try { const sp = new URLSearchParams(location.search); sp.delete('url'); sp.delete('q'); sp.delete('text'); sp.delete('title'); const t = sp.toString(); return t ? '?' + t : ''; } catch { return ''; }
   }
   function rememberView(kind, value, push) {
     if (kind && value) lastView = { k: kind, v: value };
@@ -12354,9 +12411,13 @@ window.MF_FIX = {
   // ROUND 46: a saved place in the address (#r= / #p= / #q=) is where the person WAS when they refreshed, so it wins over ?url= / ?q= (those only come from a shared link and are
   //   used once). Then ?url= / ?q= are removed from the address at once (replaceState, no new history entry) so a later refresh or Home can never open them again.
   const hasSaved = /^#[rpq]=./.test(location.hash);
-  const qs = hasSaved ? null : new URLSearchParams(location.search).get('url');
+  // ROUND 78 - SHARE SHEET. WHY: when MangaFlow is installed as an app, the phone's "Share" menu sends the link as ?url= (some apps send it inside ?text= with other words). HOW: take ?url=, else the
+  //   first http(s) link found in ?text= or ?title=. IMPROVE: if no link is found, put the shared words into the search bar instead.
+  const sharedLink = () => { try { const sp = new URLSearchParams(location.search); const direct = sp.get('url'); if (direct) return direct;
+    const m = /https?:\/\/[^\s<>"']+/i.exec((sp.get('text') || '') + ' ' + (sp.get('title') || '')); return m ? m[0] : null; } catch { return null; } };
+  const qs = hasSaved ? null : sharedLink();
   const qq = hasSaved ? null : new URLSearchParams(location.search).get('q');
-  try { if (/[?&](url|q)=/.test(location.search)) history.replaceState(null, '', location.pathname + cleanSearch() + location.hash); } catch { /* address bar not writable: fine */ }                 // ROUND 22: a new tab opened from a search link: ?q=<words> = run it in OUR search
+  try { if (/[?&](url|q|text|title)=/.test(location.search)) history.replaceState(null, '', location.pathname + cleanSearch() + location.hash); } catch { /* address bar not writable: fine */ }                 // ROUND 22: a new tab opened from a search link: ?q=<words> = run it in OUR search
   if (qs) navigate(qs, true, { user: true }).then(endResume, endResume); else if (qq) navigate(qq, true, { user: false }).then(endResume, endResume);   // round 29a: the cover goes away when this is done (or failed)
   /* RESUME AFTER A REFRESH (round 9b): the address ends in #r=<chapter link> while you read. Open that chapter in reading mode again.
      If it cannot be loaded (offline, proxy down) the start page stays and the broken #r= is removed, so you are never stuck. */
@@ -12772,7 +12833,7 @@ window.MF_FIX = {
 <!-- END FILE -->
 
 
-### File: `autoscroll.js`  (192 lines)
+### File: `autoscroll.js`  (202 lines)
 
 **Why this file exists / what it does:** Optional add-on (round 74): the auto-scroll play button under the reload wheel; scrolls one screen-step every N seconds until the last chapter ends.
 
@@ -12894,6 +12955,8 @@ window.MF_FIX = {
     try { if (vid) { vid.pause(); vid.remove(); vid = null; } vidUrls.forEach(u => URL.revokeObjectURL(u)); vidUrls = []; } catch { /* ignore */ }
   }
   async function wake(want) {
+    // ROUND 78: inside the installed Android app the phone's own "keep screen on" flag is used (the only way that always works, also in Opera-like browsers). The app provides window.MFNative.
+    try { if (window.MFNative && window.MFNative.keepAwake) { window.MFNative.keepAwake(!!want && cfg().awake !== false); if (want) { awakeHow = 'lock'; return; } } } catch { /* fall back to the web ways below */ }
     try {
       if (!want) {
         clearInterval(watchdog); watchdog = 0; awakeHow = '';
@@ -12914,15 +12977,23 @@ window.MF_FIX = {
       videoOn(); awakeHow = (vid && !vid.paused) ? 'video' : awakeHow;
     } catch { /* never let keep-awake stop the scrolling */ }
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && on) wake(true); });   // the browser drops the lock when the tab hides: ask again
+  // ROUND 78: STOP when the phone is locked or you switch to another app/tab. WHY: it kept scrolling unseen in the background. HOW: the page becomes "hidden" (visibilitychange / pagehide / freeze)
+  //   -> stop() at once; press the button again to continue. IMPROVE: offer "resume when I come back" as a setting.
+  const hiddenStop = () => { if (on) stop('Auto scroll stopped (screen locked or app switched)'); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hiddenStop(); });
+  window.addEventListener('pagehide', hiddenStop);
+  document.addEventListener('freeze', hiddenStop);
 
   /* ---------- the scroll step ---------- */
   function atBottom() { return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8; }
+  let dueAt = 0;                                           // round 78: when the next step should run
   function step() {
     timer = 0;
     if (!on) return;
     if (!reading()) { stop(); return; }                    // left reading mode / switched off in Settings
-    if (document.hidden) { schedule(); return; }           // tab hidden: try again next round
+    if (document.hidden) { hiddenStop(); return; }          // round 78: hidden = stop (was: wait)
+    // ROUND 78: some phone browsers (Opera Mobile) freeze timers while locked and never say "hidden". A step that arrives MUCH later than planned means the page was asleep -> stop.
+    if (dueAt && Date.now() - dueAt > 3500) { stop('Auto scroll stopped (screen was off or app was switched)'); return; }
     const wait = clampSecs(cfg().secs) * 1000, idle = Date.now() - lastUser;
     if (idle < wait - 30) { schedule(wait - idle); return; }   // ROUND 75: you acted less than N seconds ago -> wait for the rest of the N seconds, then carry on
     if (atBottom()) {
@@ -12936,7 +13007,7 @@ window.MF_FIX = {
     }
     schedule();
   }
-  function schedule(ms) { clearTimeout(timer); if (ms == null) ms = clampSecs(cfg().secs) * 1000; if (on) ringRun(ms); timer = setTimeout(step, ms); }
+  function schedule(ms) { clearTimeout(timer); if (ms == null) ms = clampSecs(cfg().secs) * 1000; if (on) ringRun(ms); dueAt = Date.now() + ms; timer = setTimeout(step, ms); }
 
   function start() {
     if (on || !reading()) return;
@@ -12945,7 +13016,7 @@ window.MF_FIX = {
     say('Auto scroll on · every ' + clampSecs(cfg().secs) + ' s', 2200);
     wake(true);
     if (cfg().awake !== false) setTimeout(() => { if (on) say(awakeHow === 'lock' ? 'Auto scroll on · screen stays awake' : awakeHow === 'video' ? 'Auto scroll on · screen stays awake (video mode)' : 'Auto scroll on · could not keep the screen awake', 2600); }, 700);
-    clearTimeout(timer); timer = setTimeout(step, 400);    // the first little scroll comes almost at once, then every N seconds
+    clearTimeout(timer); dueAt = Date.now() + 400; timer = setTimeout(step, 400);    // the first little scroll comes almost at once, then every N seconds
     lastY = window.scrollY;
   }
   function stop(msg) {
@@ -16056,7 +16127,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 <!-- END FILE -->
 
 
-### File: `MANGAFLOW_GUIDE.md`  (172 lines)
+### File: `MANGAFLOW_GUIDE.md`  (173 lines)
 
 **Why this file exists / what it does:** Options guide: every button, shortcut, setting, server option, troubleshoot option and algorithm, with fix notes (no private names).
 
@@ -16065,7 +16136,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 77 — 2026-12-01*
+*Last updated: Round 78 — 2026-12-06*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.
@@ -16227,6 +16298,7 @@ Chapter slider, Reload wheel, Edge (Top/End) slider, Translate, Profiles. Each c
 - **Round 74: NEW auto-scroll play button (file autoscroll.js, left side under the reload wheel). Click = scroll one screen-step every N seconds (Settings > Auto-scroll button, 'every N s', default 3) until the last chapter ends; click again or Esc = pause; keeps the screen awake while running (Settings option); switch it off in Settings to hide it. The reader's address box now shows the link of the chapter you are reading.**
 - **Round 75: the link of the chapter you are reading now fills EVERY address box (start-page box, header box, phone popup box, reader box, phone pill), not only the reader box. Auto-scroll button upgraded: hides while you scroll down and returns when you scroll up (like the other buttons), waits N seconds after you scroll up / touch and then carries on by itself, countdown ring, seconds 0.5-60 in half steps (Settings only, no gear on the page).**
 - **Round 76: auto-scroll keeps the phone screen awake in two ways (Screen Wake Lock + a tiny invisible silent video as back-up, checked every 15 s); the button's message tells which one is active.**
+- **Round 78: reading mode opens right away (the full chapter list is found in the background); reading no longer stops at chapter 2-3 on sites without a chapter list; auto-scroll stops when the screen locks or you switch app; the site can be installed as an app and appears in the phone Share menu.**
 - **Round 77: the address box now scrolls to the END of a long link (the chapter number) so you can see it change on a phone; the link also updates after jumps from the chapter menu / keys; the auto-scroll scroll-listener does nothing while it is off (less work).**
 
 ## 8. Known open items
