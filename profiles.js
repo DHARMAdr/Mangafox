@@ -270,6 +270,39 @@
     bugs: async () => (await post('/admin/bugs', tok())).bugs || [],
     delBug: id => post('/admin/bug-delete', { ...tok(), id })
   };
+  /* ---- 5b. ROUND 80: DEFAULT BOOKMARKS (set by the admin, shown to every profile) ----------------------------------------------------------------------------------
+     WHY: the admin wants some bookmarks to appear for EVERYBODY, while other profiles still make their own. HOW: the admin ticks "Default for everyone" on one of his own bookmarks; the list of ticked
+        bookmarks is sent to the accounts server (/defaults/put, admin only). Every browser asks the server for the list (/defaults/get, no sign-in needed) at start and after signing in, keeps a copy in
+        localStorage (so it also shows offline) and app.js draws it under the person's own bookmarks (window.MFDefaultBooks). The default list is NOT mixed into anybody's personal list, so deleting,
+        syncing and the deletion notes of round 70 are not affected. An old accounts server (without the new code) simply gives an error: the list stays as it was and nothing breaks.
+     IMPROVE: let the admin reorder the defaults; show them in reading mode's menu too. */
+  const DEF_KEY = 'mf_defaults_cache';
+  let DEF = (() => { const v = LS.get(DEF_KEY, []); return Array.isArray(v) ? v.filter(x => x && typeof x.url === 'string') : []; })();
+  window.MFDefaultBooks = () => DEF;                            // the door app.js uses to draw the list
+  // the start page may be drawn before this file loaded: once everything is loaded, ask it to draw again so the saved copy shows at once (also offline)
+  window.addEventListener('load', () => { if (DEF.length) { try { window.dispatchEvent(new CustomEvent('mf-lists-changed')); } catch { /* ignore */ } } });
+  async function loadDefaults() {
+    try {
+      if (!cloudUrl()) return false;
+      const r = await post('/defaults/get', {});
+      const items = Array.isArray(r.items) ? r.items.filter(x => x && /^https?:\/\//i.test(x.url || '')) : [];
+      const changed = JSON.stringify(items) !== JSON.stringify(DEF);
+      DEF = items; LS.set(DEF_KEY, items);
+      if (changed) { try { window.dispatchEvent(new CustomEvent('mf-lists-changed')); } catch { /* the list shows at the next visit */ } }
+      return changed;
+    } catch { return false; }                                   // old server / offline: keep what we have
+  }
+  const isDefault = url => DEF.some(d => d.url === url);
+  // the admin ticks or un-ticks one bookmark. Returns an error text or ''.
+  async function setDefault(b, on) {
+    if (!session || session.role !== 'admin') return 'Only the admin can set default bookmarks.';
+    const next = on ? DEF.filter(d => d.url !== b.url).concat([{ url: b.url, title: b.title || b.url, at: Date.now() }]) : DEF.filter(d => d.url !== b.url);
+    try { await post('/defaults/put', { ...tok(), items: next }); } catch (e) { return /404|Not Found|POST only/i.test(e.message) ? 'The accounts server does not have the default-bookmark code yet (update accounts-worker.js in Cloudflare).' : e.message; }
+    DEF = next; LS.set(DEF_KEY, next);
+    try { window.dispatchEvent(new CustomEvent('mf-lists-changed')); } catch { /* ignore */ }
+    return '';
+  }
+
   // ROUND 20 - VISIBLE SYNC STATUS. WHY: saving failed silently (an old Worker, a network error, a refused token) so the admin could not tell why nothing arrived. HOW: every
   // send records the result in localStorage 'mf_sync' { t, ok, err, sent }; Settings > Profile and the profile window show it ("saved 2 min ago" or the exact error).
   // IMPROVE: a small dot on the profile chip (green / red).
@@ -594,6 +627,8 @@
         (canOpen ? '<input type="checkbox" class="mfp-bchk" data-u="' + esc(url) + '"' + (checked ? ' checked' : '') + ' aria-label="Select this bookmark to remove it">' : '') +
         '<span class="ico">' + ico + '</span><span class="txt"><div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></span>' +
         (canOpen && safeHttp(url) ? '<button class="mfp-btn small ghost" data-act="openpage" data-url="' + esc(url) + '">Open</button>' : '') +
+        // ROUND 80: only the admin, only on his own bookmarks: a "Default for everyone" checkbox (ticked = every profile shows this bookmark)
+        (canOpen && ico === '&#11088;' && session && session.role === 'admin' ? '<label class="mfp-defchk" title="Show this bookmark to every profile"><input type="checkbox" class="mfp-def" data-u="' + esc(url) + '" data-t="' + esc(t) + '"' + (isDefault(url) ? ' checked' : '') + '> Default</label>' : '') +
         (canOpen ? '<button class="mfp-btn small ghost mfp-del" data-act="delmark" data-u="' + esc(url) + '" title="Remove this bookmark" aria-label="Remove this bookmark">&#215;</button>' : '') +
       '</li>';
     };
@@ -617,7 +652,10 @@
         '<button class="mfp-btn ghost small" data-act="marksall">' + (selCount && selCount === books.length ? 'Unselect all' : 'Select all') + '</button>' +
         (selCount ? '<button class="mfp-btn red small" data-act="delmarksel">Remove selected (' + selCount + ')</button>' : '') +
       '</div>' : '';
-    return '<h3>&#11088; Bookmarks (' + books.length + ')</h3>' + bulkBar + (books.length ? '<ul class="mfp-list">' + books.slice(0, 100).map(b => row(b.title || b.url, b.url, b.url, '&#11088;')).join('') + '</ul>' : '<div class="mfp-empty">No bookmarks yet.</div>') +
+    // ROUND 80: the admin's default bookmarks, read-only, for everybody (own view only)
+    const defBlock = (canOpen && DEF.length) ? '<h3>&#128204; Default bookmarks (' + DEF.length + ')</h3><p class="mfp-note">Set by the admin. They show for every profile.</p><ul class="mfp-list">' +
+      DEF.map(d => '<li class="mfp-it"><span class="ico">&#128204;</span><span class="txt"><div class="t">' + esc(d.title || d.url) + '</div><div class="s">' + esc(d.url) + '</div></span>' + (safeHttp(d.url) ? '<button class="mfp-btn small ghost" data-act="openpage" data-url="' + esc(d.url) + '">Open</button>' : '') + '</li>').join('') + '</ul>' : '';
+    return defBlock + '<h3>&#11088; Bookmarks (' + books.length + ')</h3>' + bulkBar + (books.length ? '<ul class="mfp-list">' + books.slice(0, 100).map(b => row(b.title || b.url, b.url, b.url, '&#11088;')).join('') + '</ul>' : '<div class="mfp-empty">No bookmarks yet.</div>') +
       '<h3>&#128214; Continue reading (' + reads.length + ')</h3>' + (reads.length ? '<ul class="mfp-list">' + reads.slice(0, 50).map(readRow).join('') + '</ul>' : '<div class="mfp-empty">Nothing yet.</div>');
   }
   // WHY: bug reports as a list (admin: all, or one profile's). Each report opens as text; the admin can delete it.
@@ -820,6 +858,12 @@
     // WHY: a checkbox is not a [data-act] button, so it never reaches the click handler above — it needs its
     // own 'change' listener. HOW: add or remove this one url from view.bmSel, then safeRender() so the
     // "Remove selected (N)" button's count (and the Select-all/Unselect-all label) updates right away.
+    // ROUND 80: the admin's "Default for everyone" checkbox. HOW: send the new default list to the server; on a problem the box is put back and the reason shown.
+    if (e.target.classList && e.target.classList.contains('mfp-def')) {
+      const cb = e.target, b = { url: cb.dataset.u, title: cb.dataset.t || cb.dataset.u };
+      setDefault(b, cb.checked).then(err => { if (err) { cb.checked = !cb.checked; setMsg(err, false); } else setMsg(cb.checked ? 'Now a default bookmark: every profile will see it.' : 'No longer a default bookmark.', true); });
+      return;
+    }
     if (e.target.classList && e.target.classList.contains('mfp-bchk')) {
       const u2 = e.target.dataset.u;
       if (e.target.checked) view.bmSel.add(u2); else view.bmSel.delete(u2);
@@ -1045,6 +1089,7 @@
   //   reloaded again for ever - "the site is reloading and reloading" with no error. HOW: (1) the merge above is now stable (same keys and limits as the app, newest wins); (2) a change from the
   //   cloud no longer reloads anything: app.js listens for "mf-lists-changed", reads the lists again and redraws the start page (window.MF_LISTS_LIVE says that it does); (3) an old app.js without
   //   that door falls back to a reload through MF_RELOAD (boot.js), which refuses to reload when a reload loop was seen. IMPROVE: show a small "synced" mark when the cloud brought something new.
+  loadDefaults();                                              // ROUND 80: default bookmarks for everybody (also when nobody is signed in)
   if (session && session.cloud) pullState().then(ch => {
     if (!ch) return;
     if (window.MF_LISTS_LIVE) { try { window.dispatchEvent(new CustomEvent('mf-lists-changed')); } catch { /* the lists are saved anyway: they show at the next visit */ } }

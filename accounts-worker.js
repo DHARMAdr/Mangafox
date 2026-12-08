@@ -42,6 +42,8 @@ const FAIL_LIMIT = 5, FAIL_SECONDS = 900;
 const TOKEN_SECONDS = 30 * 24 * 3600;
 // WHY: the biggest "state" JSON (bookmarks, reading lists) accepted per profile, in characters. IMPROVE: compress it.
 const MAX_STATE = 150000;
+// ROUND 80: the reserved "user" name under which the default bookmarks are stored in the state table (profile names cannot contain a colon).
+const DEFAULTS_KEY = ':defaults';
 
 // WHY: the table definitions. HOW: run once per Worker start with CREATE TABLE IF NOT EXISTS, so you never have to use the SQL console.
 const SCHEMA = [
@@ -82,10 +84,12 @@ export default {
   async fetch(request, env) {
     // --- CORS: which web pages may talk to this Worker ---------------------------------
     const origin = request.headers.get('Origin') || '';
+    // ROUND 79: the installed apps send https://localhost (Android) or "null" (Windows/Mac) as origin: always accepted, plus the ones you listed.
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (allowed.length) allowed.push('https://localhost', 'http://localhost', 'capacitor://localhost', 'null', '');
     const cors = { 'Access-Control-Allow-Origin': allowed.length ? (allowed.includes(origin) ? origin : 'null') : '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });          // the browser's pre-check
-    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 4, note: 'accounts-worker.js round 38 is running' }, 200, cors);
+    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 6, note: 'accounts-worker.js round 80 is running' }, 200, cors);
     // WHY: refuse web pages that are not yours. HOW: when ALLOWED_ORIGINS is set, any other Origin gets 403. IMPROVE: log
     // refused origins.
     if (allowed.length && !allowed.includes(origin)) return json({ error: 'this site is not allowed' }, 403, cors);
@@ -107,7 +111,7 @@ export default {
 
     // WHY: lets the app test the address. HOW: answers ok, and whether ADMIN_USER and ADMIN_CODE are set. IMPROVE: also
     // report the database size.
-    if (path === '/ping') return json({ ok: true, admin: !!adminName && !!env.ADMIN_CODE, version: 4 }, 200, cors);
+    if (path === '/ping') return json({ ok: true, admin: !!adminName && !!env.ADMIN_CODE, version: 6 }, 200, cors);
 
     // --- ROUND 19: a problem report from somebody who is NOT signed in (the Troubleshoot tab "Send to server"). ------------------------
     // WHY: the owner wants every report on the server so it can be used to fix pages, also from visitors without a profile. HOW: stored in the bugs table
@@ -122,6 +126,15 @@ export default {
       await DB.prepare('INSERT INTO bugs (user, t, title, report, page) VALUES (?, ?, ?, ?, ?)').bind('guest', now, txt(body.title, 160), txt(body.report, 8000), txt(body.page, 300)).run();
       await DB.prepare('DELETE FROM bugs WHERE id NOT IN (SELECT id FROM bugs ORDER BY id DESC LIMIT ?)').bind(MAX_BUGS).run();
       return json({ ok: true }, 200, cors);
+    }
+
+    // --- ROUND 80: DEFAULT BOOKMARKS (read by everybody, even before signing in). -----------------------------------------------------------------------------
+    // WHY: the admin can mark bookmarks as "default for everyone"; every profile (and visitors) shows them. HOW: the list is one small JSON text kept in the existing "state" table under the
+    //   reserved name ":defaults" (a colon is not allowed in profile names, so nobody can register it). IMPROVE: let the admin order them or group them.
+    if (path === '/defaults/get') {
+      const s = await DB.prepare('SELECT json, updated FROM state WHERE user = ?').bind(DEFAULTS_KEY).first();
+      let items = []; try { items = JSON.parse((s && s.json) || '[]'); } catch { items = []; }
+      return json({ items: Array.isArray(items) ? items : [], updated: s ? s.updated : 0 }, 200, cors);
     }
 
     // --- register a new profile ------------------------------------------------------------
@@ -169,6 +182,15 @@ export default {
     const me = body.token ? await DB.prepare('SELECT user, role FROM tokens WHERE token = ? AND exp > ?').bind(txt(body.token, 64), now).first() : null;
     if (!me) return json({ error: 'Please sign in again.' }, 401, cors);
     const admin = me.role === 'admin';
+
+    // --- ROUND 80: the admin saves the default bookmarks (ONLY the admin; a normal profile gets 403). Each item is cleaned: title text + a real http(s) address, at most 100. ------
+    if (path === '/defaults/put') {
+      if (!admin) return json({ error: 'Only the admin can change the default bookmarks.' }, 403, cors);
+      const items = (Array.isArray(body.items) ? body.items : []).slice(0, 100).map(x => ({ url: txt(x && x.url, 400), title: txt(x && x.title, 120), at: +(x && x.at) || now }))
+        .filter(x => /^https?:\/\//i.test(x.url));
+      await DB.prepare('INSERT OR REPLACE INTO state (user, json, updated) VALUES (?, ?, ?)').bind(DEFAULTS_KEY, JSON.stringify(items), now).run();
+      return json({ ok: true, count: items.length }, 200, cors);
+    }
 
     // WHY: sign out. HOW: delete this token so it can never be used again.
     if (path === '/logout') { await DB.prepare('DELETE FROM tokens WHERE token = ?').bind(txt(body.token, 64)).run(); return json({ ok: true }, 200, cors); }

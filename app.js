@@ -1287,6 +1287,13 @@
     // IMPROVE: allow reordering.
     fill(books, $('#bookList'), 'Tap the star in the address bar to bookmark a page.',
       b => item(b.title || b.url, hostOf(b.url), () => navigate(b.url), b.url));
+    // ROUND 80 - DEFAULT BOOKMARKS. WHY: the admin can mark bookmarks as "default for everyone"; they must show for every profile, but they are NOT part of the person's own list (so they can
+    //   never be deleted, synced or merged by accident). HOW: profiles.js keeps the list and offers it as window.MFDefaultBooks(); here it is drawn under the own bookmarks, without a
+    //   delete button, skipping addresses the person already bookmarked. IMPROVE: a small "Default" label colour.
+    try {
+      const defs = (window.MFDefaultBooks ? window.MFDefaultBooks() : []).filter(d => d && d.url && !books.some(b => b.url === d.url));
+      if (defs.length) { const el = $('#bookList'); if (!books.length) el.innerHTML = ''; defs.forEach(d => el.appendChild(item(d.title || d.url, '\uD83D\uDCCC Default \u00B7 ' + hostOf(d.url), () => navigate(d.url), d.url))); }
+    } catch { /* a problem with the default list must never break the start page */ }
   }
   // WHY: add or remove a bookmark for the page now open. HOW: finds the bookmark by address; splice removes it, otherwise
   // unshift adds it first. Then it saves and redraws. IMPROVE: show a toast saying what happened.
@@ -1606,6 +1613,8 @@
   function renderFrame(doc, base, extraPics) {
     // WHY: never change the original saved page. HOW: cloneNode(true) makes a deep copy that we can edit freely.
     const d = doc.cloneNode(true);
+    // ROUND 81: let the site adapter READ the page's scripts and onclick words before the cleaning below removes them (adapter.js, optional).
+    try { if (window.MangaFlowAdapter) window.MangaFlowAdapter.learn(d, base); } catch (e) { /* optional */ }
     // ROUND 15 (pages that looked "not loaded"): fix three common tricks BEFORE the cleaning below deletes their clues.
     // 1) "async CSS": <link rel=stylesheet media=print onload="this.media='all'"> only turns on when a script runs. We never run scripts,
     //    so the page stayed unstyled. HOW: when the (still present) onload text mentions media, switch the link to media=all now.
@@ -1931,6 +1940,8 @@
     // WHY: catch all link clicks in the frame. HOW: the true at the end means capture mode, so our code runs before the
     // page's own code.
     d.addEventListener('click', onFrameClick, true);
+    // ROUND 81: widgets of the other site (menus, theme switch, pop-ups) - bubbling phase so the button bridge and link code go first
+    try { if (window.MangaFlowAdapter) window.MangaFlowAdapter.hook(d, { fetchRaw: u => fetchRaw(u) }); } catch (e) { /* optional */ }
     // WHY: middle click would open a new tab and escape the app. HOW: if the click is on a link, preventDefault cancels it.
     d.addEventListener('auxclick', e => { if (e.target.closest && e.target.closest('a')) e.preventDefault(); }, true);   // middle click
     // ROUND 25: image loading - images that fail to load are retried through the proxy
