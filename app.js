@@ -468,9 +468,41 @@
       return u.toString();
     } catch { return ''; }
   }
+  /* ROUND 82 - MIRROR FALLBACK FOR SITES THAT BLOCK OUR SERVERS
+     WHY: some sites refuse every proxy (HTTP 403, bot check, timeouts), so the chapter list or a chapter could not be read at all. HOW: only AFTER every normal route failed, and only for a plain page (GET, never a search
+     engine, never a "page does not exist" answer), the page is asked from two public "mirror" services that open the site with their own browser or keep a saved copy:
+       1. r.jina.ai  - opens the page like a browser and returns the finished HTML (works for many bot-check sites).
+       2. web.archive.org (the "id_" form = the original HTML without the archive toolbar) - an older saved copy; it can miss the newest chapters.
+     A mirror answer must look like a real page (long enough, not a check page). The person sees one small note when a mirror was used. Switch off: Settings value mirrorFallback = false (localStorage mf_settings).
+     LIMITS (honest): the mirrors are free services and can be slow or refuse too; pictures are NOT sent through them (those use the picture routes). IMPROVE: add your own worker route (?mirror=1) and more mirrors. */
+  const MIRRORS = [
+    { name: 'r.jina.ai', make: u => 'https://r.jina.ai/' + u, headers: { 'X-Return-Format': 'html' } },
+    { name: 'web.archive.org', make: u => 'https://web.archive.org/web/2id_/' + u, headers: {} }
+  ];
+  const mirrorToldFor = new Set();
+  async function mirrorFetch(url) {
+    for (const m of MIRRORS) {
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 20000);
+      try {
+        const res = await fetch(m.make(url), { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', headers: m.headers });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (!text || text.length < 400 || !/<(html|body|div|a )/i.test(text)) continue;                                    // not a real page
+        if (/Just a moment\.\.\.|cf-browser-verification|Attention Required! \| Cloudflare|challenge-platform/i.test(text) && !/<img[^>]+\.(jpe?g|png|webp)/i.test(text)) continue;   // a check page again
+        if (!mirrorToldFor.has(hostOf(url))) { mirrorToldFor.add(hostOf(url)); try { toast('Loaded through a mirror (' + m.name + ') because the site blocks direct loading' + (m.name === 'web.archive.org' ? ' - this copy may be older' : '')); } catch { /* toast is optional */ } }
+        return text;
+      } catch { /* try the next mirror */ } finally { clearTimeout(timer); }
+    }
+    return '';
+  }
   async function fetchHTML(url, opt = {}) {
     try { return await fetchHTMLOnce(url, opt); }
     catch (e) {
+      // ROUND 82: every normal route failed. A blocked page (not a "does not exist" answer, not a search, not a POST) gets one try through the mirrors.
+      if (!opt.post && !opt.noMirror && settings.mirrorFallback !== false && !isSearchHost(url) && !/NOT FOUND: the site itself/.test(e.message) && !isHumanCheck(e.message) && !/bot check/i.test(e.message)) {   // never used to get around a "prove you are human" check (the rule since round 16)
+        const alt0 = await mirrorFetch(url);
+        if (alt0) { cache.set(url, alt0); return alt0; }
+      }
       if (opt.post || opt.noVariant || !/NOT FOUND: the site itself/.test(e.message)) throw e;
       const alt = slashVariant(url); if (!alt) throw e;
       try { const text = await fetchHTMLOnce(alt, { ...opt, noVariant: true }); cache.set(url, text); return text; }   // worked with the other spelling: use it for the original address too
@@ -4679,7 +4711,11 @@
       $$('.chapter', stream).forEach(x => {
         const i = +x.dataset.index, c = R.chapters[i]; if (!c || c.dead) return;
         const pics = x.querySelectorAll('img.page').length;
-        if (!pics && !x.dataset.verify && (x.dataset.failed === '1' || x.querySelector('.ch-msg')) ) A.notDetected.push(fmtNum(c.num));
+        // ROUND 82 (roliascan false alarm): a chapter box that is still "Loading chapter N..." (spinner) or is still waiting for its turn is NOT a failure.
+        //   WHY: the 30 s re-check counted every box that held a message, so a slow chapter was reported as "not shown in reading mode" while it was only loading.
+        //   HOW: skip boxes that show a spinner; a box counts only when the keeper marked it failed or it shows a message without a spinner (a real error). IMPROVE: show how many are still loading.
+        const stillLoading = !!x.querySelector('.ch-msg .spinner') && x.dataset.failed !== '1';
+        if (!pics && !stillLoading && !x.dataset.verify && (x.dataset.failed === '1' || x.querySelector('.ch-msg')) ) A.notDetected.push(fmtNum(c.num));
       });
     }
     // ROUND 71: a chapter the site's own Previous/Next links jump over is not an error (see rescueChapter); only chapters that are REALLY unexplained are reported with the pop-up.
@@ -5113,6 +5149,10 @@
     // WHY: Last-resort fallback for a picture that will not load. HOW: Adds one more try that points the image at the free
     // images.weserv.nl proxy. IMPROVE: Make the list of fallback services editable in Settings.
     attempts.push(async () => { img.src = 'https://images.weserv.nl/?url=' + encodeURIComponent(src.replace(/^https?:\/\//, '')); });
+    // ROUND 82 (hiperdex: referer-protected picture host): two more last-resort routes. WHY: weserv alone failed for that host. HOW: wsrv.nl is weserv's newer address (a different server, so it can succeed when the first is blocked),
+    //   and i0.wp.com (a free picture cache of WordPress.com) fetches the picture itself without our address. Each is one more entry in the same list, so the retry logic and the error box need no change. IMPROVE: make the list editable.
+    attempts.push(async () => { img.src = 'https://wsrv.nl/?url=' + encodeURIComponent(src); });
+    attempts.push(async () => { img.src = 'https://i0.wp.com/' + src.replace(/^https?:\/\//, ''); });
     // WHY: Counts how many fallback tries were used so far. HOW: n is the index of the next try in the attempts list; fail
     // shows the error box once all tries are used. IMPROVE: Give the counter a clearer name like attemptIndex.
     let n = 0;

@@ -30,6 +30,9 @@
 // WHY: The list of websites allowed to use this proxy. HOW: The code compares the request's Origin with this list.
 // IMPROVE: Fill it with your own site, e.g. your github.io address, so strangers cannot use your proxy.
 const ALLOWED = [];
+// ROUND 79: the installed apps send these origins (Android app = https://localhost, Windows/Mac app = "null"; no origin at all = native request). They are always accepted, even when ALLOWED has
+// your site in it, otherwise the apps get "forbidden origin". IMPROVE: remove this line if you never use the apps.
+const APP_ORIGINS = ['https://localhost', 'http://localhost', 'capacitor://localhost', 'null', ''];
 // WHY: An optional password for the proxy. HOW: When not empty, requests need ?k=SECRET. IMPROVE: Remember it is visible
 // in the web page, so it only stops casual use.
 const TOKEN = '';                      // optional secret, e.g. 'x7Kq29'. Empty = no token needed.
@@ -80,7 +83,7 @@ export default {
     // WHY: The CORS headers that let the browser read our answer. HOW: If ALLOWED has entries we allow only the asking
     // origin, otherwise any (*). IMPROVE: Return the origin only after it is checked.
     const cors = {
-      'Access-Control-Allow-Origin': ALLOWED.length ? origin : '*',
+      'Access-Control-Allow-Origin': ALLOWED.length && origin ? origin : '*',
       'Access-Control-Allow-Methods': 'GET, OPTIONS',
       'Access-Control-Allow-Headers': '*'
     };
@@ -90,7 +93,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     // WHY: Refuse sites that are not allowed. HOW: When ALLOWED is not empty and the origin is not in it, return 403
     // forbidden. IMPROVE: Also check the Referer header.
-    if (ALLOWED.length && !ALLOWED.includes(origin)) return new Response('forbidden origin', { status: 403, headers: cors });
+    if (ALLOWED.length && !ALLOWED.includes(origin) && !APP_ORIGINS.includes(origin)) return new Response('forbidden origin', { status: 403, headers: cors });
     // WHY: This proxy only needs to read data. HOW: Any method other than GET gets 405. IMPROVE: None needed.
     if (request.method !== 'GET') return new Response('GET only', { status: 405, headers: cors });
 
@@ -177,13 +180,21 @@ export default {
       if (looksLikePicture) init.headers['Accept'] = 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8';   // pictures: ask for pictures
       const refs = [init.headers['Referer']];
       if (looksLikePicture && !post) {
-        try { if (ref) refs.push(new URL(ref).origin + '/'); } catch { /* ignore */ }
+        try { if (ref) { const ro = new URL(ref); refs.push(ro.origin + '/');
+          // ROUND 82 (hiperdex and similar): some picture hosts only accept the site's OTHER spelling ("www." added or removed). WHY: the check is an exact text match on the host name. HOW: try both spellings.
+          refs.push(ro.protocol + '//' + (/^www\./.test(ro.hostname) ? ro.hostname.replace(/^www\./, '') : 'www.' + ro.hostname) + '/'); } } catch { /* ignore */ }
         refs.push(t.origin + '/'); refs.push('');
       }
       const tried = []; let res = null, lastErr = null;
       for (const r of refs) {
         if (tried.includes(r)) continue; tried.push(r);
         const h2 = Object.assign({}, init.headers); if (r) h2['Referer'] = r; else delete h2['Referer'];
+        // ROUND 82: a real browser loading a picture also sends Origin and the Sec-Fetch-* hints; picture hosts that check hotlinking often look at them. WHY: with only a Referer the request looked like a script.
+        //   HOW: for pictures (never for pages or POST) add Origin = the Referer's site, plus Sec-Fetch headers that say "an <img> on another site asked for this". IMPROVE: remember per host which spelling worked.
+        if (looksLikePicture && !post) {
+          try { if (r) h2['Origin'] = new URL(r).origin; } catch { /* ignore */ }
+          h2['Sec-Fetch-Dest'] = 'image'; h2['Sec-Fetch-Mode'] = 'no-cors'; h2['Sec-Fetch-Site'] = 'cross-site';
+        }
         const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
         try { res = await fetch(target, Object.assign({}, init, { headers: h2, signal: ctl.signal })); lastErr = null; }
         catch (e) { lastErr = e; res = null; }
