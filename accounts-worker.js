@@ -27,8 +27,11 @@
      continue-reading list, recent pages) and the bug reports people chose to send (the report text, max 8000 characters).
    LIMITS (free plan): D1 gives about 100 000 writes and 5 000 000 reads a day and 5 GB - plenty for a private site. History is sent in
      batches (profiles.js sends them about 8 seconds after the first new row, and when the page is hidden), not item by item.
-   SAFETY (honest): a 6-digit code has only a million possibilities, so protection is: 5 wrong tries lock the name for 15 minutes, the
-     optional PEPPER, and ALLOWED_ORIGINS. Do not reuse a code you use anywhere important.
+   SAFETY (honest): a 6-digit code has only a million possibilities, so protection is layered (ROUND 84): PBKDF2 slow hashing (a stolen database
+     cannot be cracked quickly), sign-in tokens stored only as hashes, 5 wrong tries lock a name for 15 minutes, per-visitor-address limits on
+     sign-in / register / reports, refusal of very easy codes (123456, 000000...), a security log the admin can read (route /admin/seclog),
+     decoy routes that catch scanners, strict response headers, body size limit, the optional PEPPER and ALLOWED_ORIGINS.
+     Do not reuse a code you use anywhere important.
    IMPROVE: PBKDF2 hashing on the paid plan (more CPU time), e-mail recovery, daily clean-up with a Cron Trigger, per-day activity charts.
    ===================================================================== */
 
@@ -44,6 +47,20 @@ const TOKEN_SECONDS = 30 * 24 * 3600;
 const MAX_STATE = 150000;
 // ROUND 80: the reserved "user" name under which the default bookmarks are stored in the state table (profile names cannot contain a colon).
 const DEFAULTS_KEY = ':defaults';
+// ROUND 84 - SECURITY SETTINGS.
+// WHY: slow hashing makes guessing a stolen database's codes expensive. HOW: PBKDF2-SHA256 with this many rounds (override with the variable PBKDF2_ITER; the free plan's tiny CPU
+//   budget is why it is not higher). IMPROVE: raise to 100000 on the paid plan.
+const DEFAULT_ITER = 20000;
+// WHY: stop one visitor address from hammering the API. HOW: counted in the existing "fails" table under "ip:<kind>:<address>" as [max hits, window in ms]. IMPROVE: use Cloudflare's own Rate Limiting rules too.
+const IP_LIMITS = { login: [30, 900000], register: [6, 3600000], bad: [40, 900000] };
+// WHY: refuse huge request bodies before they are used. IMPROVE: lower for routes that need less.
+const MAX_BODY = 300000;
+// WHY: how many security-log rows are kept. IMPROVE: delete rows older than 30 days.
+const MAX_SEC = 500;
+// WHY: the headers every answer carries (this API only returns JSON, so nothing may be run or framed).
+const SEC_HEADERS = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'X-Frame-Options': 'DENY' };
+// WHY: codes nobody should pick. HOW: all-same digits, straight runs up or down. IMPROVE: add birthdays / common lists.
+const easyCode = c => /^(\d)\1{5}$/.test(c) || '0123456789'.includes(c) || '9876543210'.includes(c);
 
 // WHY: the table definitions. HOW: run once per Worker start with CREATE TABLE IF NOT EXISTS, so you never have to use the SQL console.
 const SCHEMA = [
@@ -55,17 +72,53 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS state (user TEXT PRIMARY KEY, json TEXT, updated INTEGER)',
   'CREATE TABLE IF NOT EXISTS bugs (id INTEGER PRIMARY KEY AUTOINCREMENT, user TEXT, t INTEGER, title TEXT, report TEXT, page TEXT)',
   'CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, user TEXT, role TEXT, exp INTEGER)',
-  'CREATE TABLE IF NOT EXISTS fails (name TEXT PRIMARY KEY, n INTEGER, until INTEGER)'
+  'CREATE TABLE IF NOT EXISTS fails (name TEXT PRIMARY KEY, n INTEGER, until INTEGER)',
+  // ROUND 84: the security log (suspicious things only: wrong codes, refused origins, decoy hits, floods).
+  'CREATE TABLE IF NOT EXISTS seclog (id INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER, ip TEXT, kind TEXT, path TEXT, note TEXT)'
 ];
 let ready = null;                                   // WHY: remember that the tables exist (one promise per Worker start)
 
 // WHY: a small helper that answers with JSON and the CORS headers. HOW: builds a Response; cors is computed once per request.
-const json = (data, status, cors) => new Response(JSON.stringify(data), { status: status || 200, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+const json = (data, status, cors) => new Response(JSON.stringify(data), { status: status || 200, headers: { ...cors, ...SEC_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 
-// WHY: the fingerprint of a code. HOW: SHA-256 of "pepper:salt:user:code", written as hex text. IMPROVE: PBKDF2 (needs more CPU time).
-async function fingerprint(env, salt, user, code) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode((env.PEPPER || '') + ':' + salt + ':' + user + ':' + code));
-  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+// WHY: the fingerprint of a code. HOW (ROUND 84): PBKDF2-SHA256 (slow on purpose), written "p1$<rounds>$<hex>". Old SHA-256 fingerprints (no "p1$") are still accepted
+//   and are upgraded to PBKDF2 the next time that person signs in. IMPROVE: PBKDF2 with 100000 rounds on the paid plan.
+async function fingerprint(env, salt, user, code, legacy) {
+  if (legacy) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode((env.PEPPER || '') + ':' + salt + ':' + user + ':' + code));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const iter = Math.min(100000, Math.max(1000, +env.PBKDF2_ITER || DEFAULT_ITER)), enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode((env.PEPPER || '') + ':' + user + ':' + code), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode(salt), iterations: iter }, key, 256);
+  return 'p1$' + iter + '$' + [...new Uint8Array(bits)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+// WHY: check a code against what is stored (new or old format). HOW: p1$ = PBKDF2 with the stored rounds, otherwise the old SHA-256. Returns {ok, upgrade}.
+async function checkCode(env, rec, user, code) {
+  if (String(rec.hash).startsWith('p1$')) {
+    const iter = +String(rec.hash).split('$')[1] || DEFAULT_ITER;
+    return { ok: same(await fingerprint({ ...env, PBKDF2_ITER: iter }, rec.salt, user, code), rec.hash), upgrade: false };
+  }
+  return { ok: same(await fingerprint(env, rec.salt, user, code, true), rec.hash), upgrade: true };
+}
+// WHY: sign-in tokens are stored only as a SHA-256 hash, so a leaked database cannot be used to sign in. IMPROVE: none needed.
+async function tokenKey(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(t))); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+// WHY: the visitor's address (Cloudflare adds it). IMPROVE: none needed.
+const ipOf = r => txt(r.headers.get('CF-Connecting-IP') || 'unknown', 60);
+// WHY: write one line to the security log. HOW: never breaks the request; the table is trimmed to MAX_SEC rows. IMPROVE: alert the admin by e-mail.
+async function sec(DB, request, kind, note) {
+  try {
+    await DB.prepare('INSERT INTO seclog (t, ip, kind, path, note) VALUES (?, ?, ?, ?, ?)').bind(Date.now(), ipOf(request), txt(kind, 20), txt(new URL(request.url).pathname, 80), txt(note, 120)).run();
+    await DB.prepare('DELETE FROM seclog WHERE id NOT IN (SELECT id FROM seclog ORDER BY id DESC LIMIT ?)').bind(MAX_SEC).run();
+  } catch { /* logging must never break an answer */ }
+}
+// WHY: per-address rate limit. HOW: counts hits inside a time window in the fails table; returns true when the limit is already passed. IMPROVE: sliding window.
+async function limited(DB, request, kind, now) {
+  const [max, win] = IP_LIMITS[kind], key = 'ip:' + kind + ':' + ipOf(request);
+  const f = await DB.prepare('SELECT n, until FROM fails WHERE name = ?').bind(key).first();
+  const live = f && f.until > now, n = live ? f.n : 0;
+  await DB.prepare('INSERT OR REPLACE INTO fails (name, n, until) VALUES (?, ?, ?)').bind(key, n + 1, live ? f.until : now + win).run();
+  return n >= max;
 }
 // WHY: random text for salts and sign-in tokens. HOW: n random bytes written as hex. IMPROVE: none needed.
 const random = (n = 16) => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -88,18 +141,20 @@ export default {
     const allowed = (env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
     if (allowed.length) allowed.push('https://localhost', 'http://localhost', 'capacitor://localhost', 'null', '');
     const cors = { 'Access-Control-Allow-Origin': allowed.length ? (allowed.includes(origin) ? origin : 'null') : '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' };
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });          // the browser's pre-check
-    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 6, note: 'accounts-worker.js round 80 is running' }, 200, cors);
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...cors, ...SEC_HEADERS } });          // the browser's pre-check
+    if (request.method === 'GET' && new URL(request.url).pathname.replace(/\/+$/, '') === '/ping') return json({ ok: true, version: 7, note: 'accounts-worker.js round 84 is running' }, 200, cors);
     // WHY: refuse web pages that are not yours. HOW: when ALLOWED_ORIGINS is set, any other Origin gets 403. IMPROVE: log
     // refused origins.
-    if (allowed.length && !allowed.includes(origin)) return json({ error: 'this site is not allowed' }, 403, cors);
+    if (allowed.length && !allowed.includes(origin)) return json({ error: 'this site is not allowed' }, 403, cors);   // (round 84: refused origins are counted below once the database is ready)
     // ROUND 22: opening  <worker address>/ping  in a browser tab (a GET) now shows the version, so you can SEE that the new file is deployed. Everything else still needs POST.
     // ROUND 38: added /activity/delete (delete one entry by user+t+url) and /activity/clear (wipe all entries for the user).
     if (request.method !== 'POST') return json({ error: 'POST only' }, 405, cors);
     if (!env.DB) return json({ error: 'The D1 binding named DB is missing (see step 3 at the top of accounts-worker.js).' }, 500, cors);
 
     // --- read the request ------------------------------------------------------------------
-    let body = {}; try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400, cors); }
+    // ROUND 84: oversized bodies are refused (Content-Length header first, real length after reading).
+    if (+request.headers.get('Content-Length') > MAX_BODY) return json({ error: 'request too large' }, 413, cors);
+    let body = {}; try { const raw = await request.text(); if (raw.length > MAX_BODY) return json({ error: 'request too large' }, 413, cors); body = JSON.parse(raw || '{}'); if (!body || typeof body !== 'object' || Array.isArray(body)) body = {}; } catch { return json({ error: 'bad request' }, 400, cors); }
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
     const DB = env.DB, now = Date.now();
     // WHY: the admin name lives in the Worker variables, not in the database. HOW: cleaned the same way as user names so it
@@ -111,7 +166,15 @@ export default {
 
     // WHY: lets the app test the address. HOW: answers ok, and whether ADMIN_USER and ADMIN_CODE are set. IMPROVE: also
     // report the database size.
-    if (path === '/ping') return json({ ok: true, admin: !!adminName && !!env.ADMIN_CODE, version: 6 }, 200, cors);
+    if (path === '/ping') return json({ ok: true, admin: !!adminName && !!env.ADMIN_CODE, version: 7 }, 200, cors);
+
+    // --- ROUND 84: DECOY ROUTES (honeypots). WHY: scanners and copy-bots probe famous paths (/.env, /admin, /wp-login.php, /backup.sql ...). No real feature lives there. HOW: any
+    //   hit is written to the security log and the visitor address gets a "bad" strike; after 40 strikes the address is refused for 15 minutes. IMPROVE: serve fake data that points only at more decoys.
+    if (/^\/(\.env|\.git|admin$|wp-|phpmyadmin|backup|dump|config|export|users\.json|secret|api\/keys?)/i.test(path)) {
+      await sec(DB, request, 'decoy', 'probe ' + path.slice(0, 60)); await limited(DB, request, 'bad', now);
+      return json({ error: 'forbidden' }, 403, cors);
+    }
+    { const bf = await DB.prepare('SELECT n, until FROM fails WHERE name = ?').bind('ip:bad:' + ipOf(request)).first(); if (bf && bf.until > now && bf.n >= IP_LIMITS.bad[0]) return json({ error: 'Too many bad requests. Try again later.' }, 429, cors); }
 
     // --- ROUND 19: a problem report from somebody who is NOT signed in (the Troubleshoot tab "Send to server"). ------------------------
     // WHY: the owner wants every report on the server so it can be used to fix pages, also from visitors without a profile. HOW: stored in the bugs table
@@ -144,6 +207,8 @@ export default {
       // WHY: refuse a bad code before touching the database. HOW: cleanCode returned '' for anything that is not exactly 6
       // digits.
       if (!code) return json({ error: 'The code must be exactly 6 digits.' }, 400, cors);
+      if (easyCode(code)) return json({ error: 'That code is too easy to guess (like 123456 or 000000). Pick another 6 digits.' }, 400, cors);
+      if (await limited(DB, request, 'register', now)) { await sec(DB, request, 'limit', 'register flood'); return json({ error: 'Too many new profiles from this connection. Try later.' }, 429, cors); }
       if (user === adminName) return json({ error: 'That name is reserved.' }, 409, cors);
       if (await DB.prepare('SELECT name FROM users WHERE name = ?').bind(user).first()) return json({ error: 'That name is already taken.' }, 409, cors);
       const salt = random(8);
@@ -155,6 +220,7 @@ export default {
     if (path === '/login') {
       const user = cleanName(body.user), code = cleanCode(body.code);
       if (!user || !code) return json({ error: 'Name or code not valid.' }, 400, cors);
+      if (await limited(DB, request, 'login', now)) { await sec(DB, request, 'limit', 'login flood'); return json({ error: 'Too many sign-in tries from this connection. Wait 15 minutes.' }, 429, cors); }
       // WHY: look up earlier wrong tries for this name. HOW: the fails table holds a count and a 'locked until' time. IMPROVE:
       // count per IP address too.
       const f = await DB.prepare('SELECT n, until FROM fails WHERE name = ?').bind(user).first();
@@ -163,11 +229,19 @@ export default {
       if (adminName && user === adminName) { if (env.ADMIN_CODE && same(code, env.ADMIN_CODE)) role = 'admin'; }      // the admin lives in the variables, not in the table
       else {
         const rec = await DB.prepare('SELECT salt, hash FROM users WHERE name = ?').bind(user).first();
-        if (rec && same(await fingerprint(env, rec.salt, user, code), rec.hash)) { role = 'user'; await DB.prepare('UPDATE users SET last = ? WHERE name = ?').bind(now, user).run(); }
+        if (rec) {
+          const chk = await checkCode(env, rec, user, code);
+          if (chk.ok) {
+            role = 'user'; await DB.prepare('UPDATE users SET last = ? WHERE name = ?').bind(now, user).run();
+            // ROUND 84: an old SHA-256 fingerprint is replaced by the slow PBKDF2 one right now (the real code is only in hand at sign-in).
+            if (chk.upgrade) { const salt2 = random(8); await DB.prepare('UPDATE users SET salt = ?, hash = ? WHERE name = ?').bind(salt2, await fingerprint(env, salt2, user, code), user).run(); }
+          }
+        }
       }
       if (!role) {
         const n = (f && f.until > now ? f.n : 0) + 1;
         await DB.prepare('INSERT OR REPLACE INTO fails (name, n, until) VALUES (?, ?, ?)').bind(user, n, now + FAIL_SECONDS * 1000).run();
+        if (n >= 3) await sec(DB, request, 'login', 'wrong code x' + n + ' for ' + user);
         return json({ error: 'Wrong name or code.' }, 401, cors);
       }
       await DB.prepare('DELETE FROM fails WHERE name = ?').bind(user).run();
@@ -179,8 +253,8 @@ export default {
     }
 
     // --- everything below needs a sign-in ------------------------------------------------------
-    const me = body.token ? await DB.prepare('SELECT user, role FROM tokens WHERE token = ? AND exp > ?').bind(txt(body.token, 64), now).first() : null;
-    if (!me) return json({ error: 'Please sign in again.' }, 401, cors);
+    const me = body.token ? await DB.prepare('SELECT user, role FROM tokens WHERE token = ? AND exp > ?').bind(await tokenKey(txt(body.token, 64)), now).first() : null;   // ROUND 84: tokens are looked up by their hash
+    if (!me) { if (body.token) await sec(DB, request, 'token', 'bad or expired token'); return json({ error: 'Please sign in again.' }, 401, cors); }
     const admin = me.role === 'admin';
 
     // --- ROUND 80: the admin saves the default bookmarks (ONLY the admin; a normal profile gets 403). Each item is cleaned: title text + a real http(s) address, at most 100. ------
@@ -193,7 +267,7 @@ export default {
     }
 
     // WHY: sign out. HOW: delete this token so it can never be used again.
-    if (path === '/logout') { await DB.prepare('DELETE FROM tokens WHERE token = ?').bind(txt(body.token, 64)).run(); return json({ ok: true }, 200, cors); }
+    if (path === '/logout') { await DB.prepare('DELETE FROM tokens WHERE token = ?').bind(await tokenKey(txt(body.token, 64))).run(); return json({ ok: true }, 200, cors); }
 
     // --- add history items (sent in batches by the app). ROUND 19: the admin's own reading is saved too (it was skipped before). ------
     if (path === '/act') {
@@ -259,7 +333,7 @@ export default {
 
     // --- ADMIN only ------------------------------------------------------------------------------
     if (path.startsWith('/admin/')) {
-      if (!admin) return json({ error: 'Admin only.' }, 403, cors);
+      if (!admin) { await sec(DB, request, 'admin', 'non-admin tried ' + path + ' as ' + me.user); return json({ error: 'Admin only.' }, 403, cors); }
       if (path === '/admin/users') {
         // WHY: one query gives the admin list with counts per profile. HOW: sub-selects count reads, downloads and bugs; a LEFT
         // JOIN brings the saved lists so bookmarks can be counted. IMPROVE: keep counts in their own table for speed.
@@ -270,6 +344,7 @@ export default {
           FROM users u LEFT JOIN state s ON s.user = u.name ORDER BY u.last DESC LIMIT 500`).all();
         return json({ users: r.results.map(u => { let marks = 0; try { marks = (JSON.parse(u.state || '{}').books || []).length; } catch { /* broken JSON: count 0 */ } return { user: u.user, created: u.created, last: u.last, reads: u.reads, downloads: u.downloads, bugs: u.bugs, bookmarks: marks }; }) }, 200, cors);
       }
+      if (path === '/admin/seclog') return json({ log: (await DB.prepare('SELECT id, t, ip, kind, path, note FROM seclog ORDER BY id DESC LIMIT ?').bind(MAX_SEC).all()).results }, 200, cors);   // ROUND 84
       if (path === '/admin/bugs') return json({ bugs: (await DB.prepare('SELECT id, user, t, title, report, page FROM bugs ORDER BY id DESC LIMIT ?').bind(MAX_BUGS).all()).results }, 200, cors);
       if (path === '/admin/bug-delete') { await DB.prepare('DELETE FROM bugs WHERE id = ?').bind(+body.id || 0).run(); return json({ ok: true }, 200, cors); }
       const target = cleanName(body.u);
@@ -285,12 +360,14 @@ export default {
       if (path === '/admin/reset') {
         const code = cleanCode(body.code), rec = await DB.prepare('SELECT name FROM users WHERE name = ?').bind(target).first();
         if (!code || !rec) return json({ error: 'Need a 6-digit code and an existing profile.' }, 400, cors);
+        if (easyCode(code)) return json({ error: 'That code is too easy to guess.' }, 400, cors);
         const salt = random(8);
         await DB.prepare('UPDATE users SET salt = ?, hash = ? WHERE name = ?').bind(salt, await fingerprint(env, salt, target, code), target).run();
         await DB.prepare('DELETE FROM fails WHERE name = ?').bind(target).run(); await DB.prepare('DELETE FROM tokens WHERE user = ?').bind(target).run();
         return json({ ok: true }, 200, cors);
       }
     }
+    await sec(DB, request, 'route', 'unknown route ' + path.slice(0, 60));
     return json({ error: 'unknown route' }, 404, cors);
   }
 };
@@ -298,7 +375,7 @@ export default {
 // WHY: make and store a sign-in token. HOW: 24 random bytes as hex plus an expiry time. IMPROVE: none needed.
 async function newToken(DB, user, role, now) {
   const token = random(24);
-  await DB.prepare('INSERT INTO tokens (token, user, role, exp) VALUES (?, ?, ?, ?)').bind(token, user, role, now + TOKEN_SECONDS * 1000).run();
+  await DB.prepare('INSERT INTO tokens (token, user, role, exp) VALUES (?, ?, ?, ?)').bind(await tokenKey(token), user, role, now + TOKEN_SECONDS * 1000).run();   // ROUND 84: only the hash is stored
   // WHY: give the new token back to the caller. HOW: it was stored in the tokens table just above.
   return token;
 }

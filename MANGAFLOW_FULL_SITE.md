@@ -67,7 +67,7 @@ The complete stylesheet is Part C, file `style.css` (about 1,400 lines, every ru
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 78 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 79 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -891,6 +891,12 @@ Paste this file at the start of a new session to give Claude full context. Then 
 - **Standalone apps (Mangat1 only):** `.github/workflows/build-apps.yml`, `apps/desktop` (Electron: Windows/Mac/Linux), `apps/android` (Capacitor + `MainActivity.java` with Share entry and keep-awake bridge). "Check for updates" button in Settings (pwa.js) and in the desktop menu reads the newest GitHub release of the app repo. NOT yet built or tested on a real phone/PC (the workspace has no Android/Windows tooling). iOS needs an Apple developer account and a Mac build: not included.
 - Open items: roliascan "not shown in reading mode" false alarm; hiperdex hotlinked images; a mirror fallback for sites that block fetching; translation quality (needs a sample + language pair).
 - Regression after the change: a1 48, a2 50, a3 82 PASS, kings reup/gap OK, mgeko OK.
+
+## 4zm. Round 79 — Android app fit + server errors inside the apps
+- **Cause 1 (servers failing in the app):** the Android app shows the site at `https://localhost`, and `proxyList()` treats "localhost" as "running the local launcher" and put `https://localhost/proxy?url={url}` FIRST in the server list. That address does not exist in the app, so every page/picture request failed there first. Fix: skipped when `window.Capacitor.isNativePlatform()` (or `MF_APP`) is present. Mock `r79a.js`: 19 wasted calls -> 0.
+- **Cause 2 (your Cloudflare servers):** a server that lists allowed sites answers "forbidden origin" to the apps, whose origin is `https://localhost` (Android) or `null` (Windows/Mac). `worker.js` and `accounts-worker.js` now always accept these (constant `APP_ORIGINS`); accounts `/ping` reports version 5. The deployed workers must be REPLACED with the new files (Cloudflare -> Edit code -> paste -> Deploy).
+- **Cause 3 (page under the status bar, header hidden):** the Android build used the newest Capacitor, which forces edge-to-edge. Now pinned to Capacitor 6, and `MainActivity.java` also pads the page by the system bars / notch / keyboard.
+- Workflow: Java 17; release job needs the version job (tag no longer empty).
 
 
 
@@ -3867,7 +3873,7 @@ window.MF_FIX = {
 <!-- END FILE -->
 
 
-### File: `app.js`  (8815 lines)
+### File: `app.js`  (8818 lines)
 
 **Why this file exists / what it does:** THE MAIN PROGRAM (about 7,800 lines): proxies and fetching, page analysis, chapter detection, the mini-browser (Page 2), reading mode (Page 3), downloads, settings, keyboard shortcuts, error reports, the chapter audit and the button bridge.
 
@@ -4247,7 +4253,10 @@ window.MF_FIX = {
     proxyHealth.set(tpl, h);
   }
   function proxyList(forPost) {
-    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? [location.origin + '/proxy?url={url}'] : [];
+    // ROUND 79: inside the Android app the page address is also "localhost", but there is NO local launcher there. The old line added https://localhost/proxy as the first server, so every
+    //   request failed on it first (slow, and the app looked broken). HOW: skip it when the Capacitor app wrapper is present. IMPROVE: use the phone's own network (no server) for pages.
+    const nativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || !!window.MF_APP;
+    const local = !nativeApp && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? [location.origin + '/proxy?url={url}'] : [];
     if (forPost) return [...local, ...settings.proxies.filter(p => !DEFAULT_PROXIES.includes(p))];
     // WHY: our own proxies first, then the ones the user added. HOW: spread both lists into one new array; sleeping free proxies are left out while others remain.
     const all = [...local, ...settings.proxies], awake = all.filter(p => !proxyAsleep(p));
@@ -5122,7 +5131,7 @@ window.MF_FIX = {
     box.innerHTML = '';
     // WHY: work out which proxy route is in use. HOW: 'local' = running on localhost, 'own' = at least one proxy that is not
     // a free default. IMPROVE: none needed.
-    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), own = settings.proxies.some(p => !DEFAULT_PROXIES.includes(p));
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()), own = settings.proxies.some(p => !DEFAULT_PROXIES.includes(p));
     // WHY: a helper that makes one chip button. HOW: creates a button with text, adds a click function if given, and appends
     // it to the box. IMPROVE: none needed.
     const chip = (text, fn) => { const x = document.createElement('button'); x.type = 'button'; x.className = 'chip2'; x.textContent = text; if (fn) x.onclick = fn; box.appendChild(x); };
@@ -12178,8 +12187,8 @@ window.MF_FIX = {
   // ROUND 43: getItem is now INSIDE the try (blocked storage threw here and stopped the whole start-up), and the old key is also cleared in memory (it was written straight back by the next applySettings()).
   try {
     const raw = localStorage.getItem('mf_settings');
-    if (raw) { const s = JSON.parse(raw); if (s.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
-    if (settings.googleKey === 'AIzaSyC-cqQ06mqJyhQ89x3UAqF5in6PKSF9Sds') settings.googleKey = '';
+    if (raw) { const s = JSON.parse(raw); if (s.googleKey === '[REDACTED-OLD-KEY]') { s.googleKey = ''; localStorage.setItem('mf_settings', JSON.stringify(s)); } }
+    if (settings.googleKey === '[REDACTED-OLD-KEY]') settings.googleKey = '';
   } catch { /* ignore */ }
   // ROUND 23b: gKeyOn() = a key exists AND Google has not refused it for access reasons (then the key-less Programmable Search box is used). Resets when the key is edited.
   let googleApiDead = false;
@@ -16136,7 +16145,7 @@ google-site-verification: googledb6fd0cf04d837f7.html
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 78 — 2026-12-06*
+*Last updated: Round 79 — 2026-12-06*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.

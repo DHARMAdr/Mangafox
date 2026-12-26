@@ -29,7 +29,9 @@
 // Example: ['https://yourname.github.io']   (the file:// pages you open locally send "null")
 // WHY: The list of websites allowed to use this proxy. HOW: The code compares the request's Origin with this list.
 // IMPROVE: Fill it with your own site, e.g. your github.io address, so strangers cannot use your proxy.
-const ALLOWED = [];
+// ROUND 84: now locked to your own site by default (before: empty = anybody on the internet could use your proxy). The apps are still accepted through APP_ORIGINS below.
+//   If you open the site from another address (a custom domain, another github.io name), add it here, e.g. ['https://dharmadr.github.io', 'https://my-domain.com'].
+const ALLOWED = ['https://dharmadr.github.io'];
 // ROUND 79: the installed apps send these origins (Android app = https://localhost, Windows/Mac app = "null"; no origin at all = native request). They are always accepted, even when ALLOWED has
 // your site in it, otherwise the apps get "forbidden origin". IMPROVE: remove this line if you never use the apps.
 const APP_ORIGINS = ['https://localhost', 'http://localhost', 'capacitor://localhost', 'null', ''];
@@ -58,7 +60,13 @@ function isPrivateHost(h) {
   h = h.replace(/^\[|\]$/g, '').toLowerCase();
   // WHY: Catch local names and private IPv6 addresses. HOW: Check names like localhost, .local, .internal, and the starts
   // fe80, fc and fd. IMPROVE: Also block IPv6 mapped IPv4 forms.
-  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || h === '::1' || h.startsWith('fe80') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  // ROUND 84: the IPv6 checks now apply only to real IPv6 text (it contains a colon). Before, ANY host starting with "fc", "fd" or "fe80" (for example fdroid.org) was blocked by mistake,
+  //   and IPv6 addresses that wrap an IPv4 one (::ffff:127.0.0.1) slipped through. localhost-style names, .local, .internal and .localhost are blocked too.
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h === '::1' || h === '::' || h === '0.0.0.0') return true;
+  if (h.includes(':')) {
+    if (h.startsWith('fe80') || /^f[cd]/.test(h) || h.startsWith('::ffff:') || h.startsWith('64:ff9b')) return true;   // link-local, unique-local, IPv4-mapped, NAT64
+    return false;
+  }
   // WHY: Now check numbers like 10.0.0.1. HOW: The regular expression matches four numbers split by dots; if it does not
   // match, it is not an IPv4 address, so we return false. IMPROVE: Block odd forms like 0x7f.1.
   const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
@@ -69,6 +77,22 @@ function isPrivateHost(h) {
   // WHY: Block all private, loopback, link-local and reserved ranges. HOW: Returns true when the numbers fit any range
   // (10.x, 127.x, 169.254.x, 172.16-31.x, 192.168.x, 100.64-127.x, 224 and above). IMPROVE: Add a short comment per range.
   return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
+
+// ROUND 84 - SAFE REDIRECTS. WHY: fetch(..., redirect:'follow') let a public site answer "go to http://10.0.0.5/..." and the Worker followed it blindly (an SSRF trick). HOW: redirects are followed by hand,
+//   at most 5 hops, and EVERY hop is checked again (private host, own Worker, odd port, web address only). The Authorization / Cookie style headers are never sent anyway.
+// IMPROVE: also check the real IP after DNS lookup (Cloudflare does not expose it to Workers).
+async function safeFetch(url, init, selfHost) {
+  let cur = url;
+  for (let hop = 0; hop < 6; hop++) {
+    const res = await fetch(cur, Object.assign({}, init, { redirect: 'manual' }));
+    if (res.status < 300 || res.status >= 400 || res.status === 304 || !res.headers.get('location')) return res;
+    let next; try { next = new URL(res.headers.get('location'), cur); } catch { return res; }
+    if (!/^https?:$/.test(next.protocol) || isPrivateHost(next.hostname) || next.hostname === selfHost || (next.port && !['80', '443', '8080', '8443'].includes(next.port))) throw new Error('blocked redirect target');
+    if (res.status === 301 || res.status === 302 || res.status === 303) { if (init.method === 'POST') { init = Object.assign({}, init, { method: 'GET', body: undefined }); } }
+    cur = next.href;
+  }
+  throw new Error('too many redirects');
 }
 
 // WHY: This is how Cloudflare expects a Worker to look. HOW: It exports an object whose fetch function is called for
@@ -132,10 +156,14 @@ export default {
     // WHY: Refuse requests without a proper web address. HOW: Must exist and start with http:// or https://, else 400.
     // IMPROVE: None needed.
     if (!target || !/^https?:\/\//i.test(target)) return new Response('missing ?url=', { status: 400, headers: cors });
+    // ROUND 84: very long addresses and big POST bodies are refused (they are not needed for pages and keep the Worker cheap). IMPROVE: lower the limits if your sites allow.
+    if (target.length > 4000 || (q.get('body') || '').length > 20000) return new Response('request too large', { status: 413, headers: cors });
     // WHY: Check the target before fetching. HOW: Parse it (400 if broken), then block private hosts and this Worker itself
     // with 403. IMPROVE: Also check after redirects.
     { let tu; try { tu = new URL(target); } catch { return new Response('bad url', { status: 400, headers: cors }); }
-      if (isPrivateHost(tu.hostname) || tu.hostname === self.hostname) return new Response('blocked target', { status: 403, headers: cors }); }
+      if (isPrivateHost(tu.hostname) || tu.hostname === self.hostname) return new Response('blocked target', { status: 403, headers: cors });
+      // ROUND 84: only normal web ports (80, 443, 8080, 8443). WHY: stops the proxy from knocking on other services (mail, databases ...) of a public machine. IMPROVE: allow-list per site.
+      if (tu.port && !['80', '443', '8080', '8443'].includes(tu.port)) return new Response('blocked port', { status: 403, headers: cors }); }
 
     // WHY: Network calls can fail. HOW: The try block catches any error and answers 502 at the bottom. IMPROVE: None needed.
     try {
@@ -196,7 +224,7 @@ export default {
           h2['Sec-Fetch-Dest'] = 'image'; h2['Sec-Fetch-Mode'] = 'no-cors'; h2['Sec-Fetch-Site'] = 'cross-site';
         }
         const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
-        try { res = await fetch(target, Object.assign({}, init, { headers: h2, signal: ctl.signal })); lastErr = null; }
+        try { res = await safeFetch(target, Object.assign({}, init, { headers: h2, signal: ctl.signal }), self.hostname); lastErr = null; }
         catch (e) { lastErr = e; res = null; }
         finally { clearTimeout(timer); }
         if (res && res.status < 400) break;                                   // good answer: stop trying

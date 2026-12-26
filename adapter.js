@@ -329,6 +329,90 @@
     return false;
   }
 
+
+  /* ---- 5b. ROUND 84 - LAYER 1b: more widgets + SELF-WRITING RULES ----------------------------------------------------------------------------------------------------- */
+  // WHY: real sites have many more controls than Bootstrap ones: hover menus (no hover on a phone), accordions, FAQ boxes, "back to top", cookie banners, slider arrows and <select> boxes that jump to a page.
+  //   The Browser tab must make them work like in Chrome/Firefox, without ever running the site's own scripts (they stay switched off for safety).
+  // HOW: every helper below only changes inline styles / classes of the frame page (same safe actions as the rule interpreter). When a helper succeeds it WRITES A RULE for that control (selFor + steps) and saves it in the
+  //   learned rules of the website (localStorage), so the next visit handles that control straight from the rule list, even before the helpers run. That is the "algorithm that writes new algorithms": the rule file of
+  //   every website grows by itself from what actually worked. A rule that does nothing is simply skipped. Rules can be seen / copied / shared with MangaFlowAdapter.exportRules() and importRules(text).
+  // IMPROVE: let the Troubleshoot tab show the rules of the current site and delete single ones; learn from <details> animations; detect hover-only menus by CSS :hover rules.
+  const cssId = (d, s) => { try { return (d.defaultView.CSS || CSS).escape(s); } catch { return String(s).replace(/[^\w-]/g, ''); } };
+  // a stable selector for one element: #id, else tag.class1.class2 (only plain class names), else '' (no rule can be written)
+  function selFor(d, el) {
+    if (el.id && /^[A-Za-z][\w-]{0,60}$/.test(el.id) && d.querySelectorAll('#' + cssId(d, el.id)).length === 1) return '#' + cssId(d, el.id);
+    const cs = Array.from(el.classList || []).filter(c => /^[A-Za-z][\w-]{1,40}$/.test(c) && !/^(show|open|active|is-|has-|hover|focus|current|selected|expanded|collapsed)/i.test(c)).slice(0, 2);
+    return cs.length ? el.tagName.toLowerCase() + cs.map(c => '.' + cssId(d, c)).join('') : '';
+  }
+  // WHY: save a rule that just worked. HOW: trigger = selector of the clicked control; the learned list is capped (MAX_RULES) and de-duplicated.
+  function learnRule(d, el, steps) {
+    try {
+      const trigger = selFor(d, el); if (!trigger || !steps || !steps.length) return;
+      page.rules = dedupe(page.rules.concat([{ trigger, steps, auto: 1 }]));
+      LS.set(learnedKey(page.host), page.rules.slice(0, MAX_RULES));
+    } catch { /* never break a click */ }
+  }
+  const realHref = el => { const h = (el.getAttribute && (el.getAttribute('data-mf-href') != null ? el.getAttribute('data-mf-href') : el.getAttribute('href'))) || ''; return !(h === '' || h === '#' || /^javascript:/i.test(h) || /^#/.test(h)); };
+  const NEXT1 = [{ name: 'next' }];
+  function extras(d, el, ev) {
+    const name = nameOf(el), isLink = el.tagName === 'A' && realHref(el);
+    if (isLink || SKIP_NAV.test(name)) return false;
+    // (a) menu with a sub-menu (hover menus: tap = open / close). Only when the control itself goes nowhere.
+    const holder = el.closest('li,.menu-item,.nav-item,.dropdown,[class*="has-children"],[class*="menu-item"]');
+    const sub = holder && Array.from(holder.children).find(c => c !== el && c.matches && c.matches('ul,.sub-menu,.submenu,.dropdown-menu,.mega-menu,[class*="sub-menu"],[class*="submenu"],[class*="dropdown-content"]'));
+    if (sub && (el.tagName !== 'A' || !realHref(el))) {
+      const on = isHidden(sub) || !openState(sub);
+      all(holder.parentElement || d, '.open,.show,.active').forEach(x => { if (x !== holder && x.contains && !x.contains(holder)) { x.classList.remove('open', 'show'); const s2 = Array.from(x.children).find(c => c.matches && c.matches('ul,.sub-menu,.submenu,.dropdown-menu')); if (s2) s2.style.setProperty('display', 'none', 'important'); } });
+      holder.classList.toggle('open', on); holder.classList.toggle('show', on); sub.classList.toggle('show', on);
+      sub.removeAttribute('hidden'); sub.style.setProperty('display', on ? 'block' : 'none', 'important');
+      if (sub === el.nextElementSibling) learnRule(d, el, [{ op: 'toggleShow', target: { sel: 'this', steps: NEXT1 } }]);
+      ev.preventDefault(); return true;
+    }
+    // (b) accordion / FAQ / "click the title to open the text" blocks: control followed by a hidden or panel-like box
+    const nx = el.nextElementSibling;
+    if (nx && /accordion|faq|collaps|spoiler|expand|question|toggle|panel|dropdown|drop-down|reveal|details/i.test(name + ' ' + String(el.parentElement && el.parentElement.className || '')) &&
+        (isHidden(nx) || /panel|content|answer|body|collapse|inner|text|desc/i.test(String(nx.className)))) {
+      const on = isHidden(nx) || !openState(nx);
+      nx.classList.toggle('show', on); nx.classList.toggle('open', on); el.classList.toggle('active', on); el.setAttribute('aria-expanded', String(on));
+      nx.removeAttribute('hidden'); nx.style.setProperty('display', on ? 'block' : 'none', 'important'); nx.style.setProperty('max-height', 'none', 'important');
+      learnRule(d, el, [{ op: 'toggleShow', target: { sel: 'this', steps: NEXT1 } }]);
+      ev.preventDefault(); return true;
+    }
+    // (c) "back to top"
+    if (/back[-_ ]?to[-_ ]?top|scroll[-_ ]?(to[-_ ]?)?top|go[-_ ]?top|to[-_ ]?top|totop/i.test(name)) { try { d.defaultView.scrollTo({ top: 0, behavior: 'smooth' }); } catch { d.defaultView.scrollTo(0, 0); } ev.preventDefault(); return true; }
+    // (d) cookie / consent banners: Accept, Agree, Got it, OK, Close -> hide the banner (nothing is sent anywhere)
+    const banner = el.closest('[class*="cookie"],[id*="cookie"],[class*="consent"],[id*="consent"],[class*="gdpr"],[id*="gdpr"],[class*="notice-bar"],[class*="popup-notice"]');
+    if (banner && /^(accept|agree|allow|got it|ok|okay|i agree|close|dismiss|no thanks|reject|decline|\u00d7|x)/i.test((el.textContent || el.getAttribute('aria-label') || '').trim().toLowerCase())) { banner.style.setProperty('display', 'none', 'important'); ev.preventDefault(); return true; }
+    // (e) slider / carousel arrows: scroll the nearest slider track sideways by one page
+    const arrow = /(^|[^a-z])(next|prev|previous|arrow|nav)-?(btn|button|arrow)?([^a-z]|$)/i.test(name) && el.closest('.carousel,.swiper,.slick-slider,.owl-carousel,.splide,.glide,[class*="slider"],[class*="carousel"]');
+    if (arrow) {
+      const box = arrow, track = [box].concat(all(box, '*')).find(x => x.scrollWidth > x.clientWidth + 20 && /auto|scroll|hidden/.test(d.defaultView.getComputedStyle(x).overflowX));
+      if (track) { const back = /prev|left|back/i.test(name); track.scrollBy({ left: (back ? -1 : 1) * Math.max(120, track.clientWidth * 0.9), behavior: 'smooth' }); ev.preventDefault(); return true; }
+    }
+    return false;
+  }
+  // <select> that jumps to a page (chapter pick boxes, language boxes, "sort by" boxes). WHY: the site's onchange script never runs. HOW: when the chosen option's value is a web address or a path, the frame page opens it through the same
+  //   link path as a normal link click (a hidden <a data-mf-href>), so app.js loads it like any other page. Selects inside a <form> that has no script are left to app.js (it submits forms).
+  function selectJump(d, ev) {
+    const sel = ev.target; if (!sel || sel.tagName !== 'SELECT') return;
+    const code = (sel.getAttribute('onchange') || '') + ' ' + (sel.getAttribute('data-mf-onchange') || '');
+    const val = (sel.value || '').trim(); if (!val || val === '#') return;
+    const looksUrl = /^(https?:)?\/\//i.test(val) || /^\/[\w%.~-]/.test(val) || /\.(html?|php|aspx?)(\?|$)/i.test(val);
+    if (!(looksUrl && (/location|href|window\.open|navigate|goto|jump|redirect/i.test(code) || !sel.form))) return;
+    try {
+      const url = new URL(val, page.base || d.baseURI).href, a = d.createElement('a');
+      a.setAttribute('data-mf-href', url); a.setAttribute('href', '#'); a.style.display = 'none'; d.body.appendChild(a); a.click(); setTimeout(() => { try { a.remove(); } catch { /* ignore */ } }, 500);
+    } catch { /* bad value: do nothing */ }
+  }
+  // share / back up the learned rules of this website (or all of them)
+  function exportRules() { const out = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('mf_adapter_learned:') === 0) out[k.slice(19)] = LS.get(k, []); } } catch { /* ignore */ } return JSON.stringify({ learned: out, manual: LS.get('mf_adapter_rules', {}) }); }
+  function importRules(text) {
+    try { const j = JSON.parse(text); let n = 0;
+      Object.keys(j.learned || {}).slice(0, 200).forEach(h => { if (/^[\w.-]{1,100}$/.test(h) && Array.isArray(j.learned[h])) { LS.set(learnedKey(h), j.learned[h].filter(r => r && typeof r.trigger === 'string' && Array.isArray(r.steps)).slice(0, MAX_RULES)); n++; } });
+      Object.keys(j.manual || {}).slice(0, 200).forEach(h => { if (/^[\w.-]{1,100}$/.test(h) && Array.isArray(j.manual[h])) { const all2 = LS.get('mf_adapter_rules', {}); all2[h] = j.manual[h].slice(0, 100); LS.set('mf_adapter_rules', all2); n++; } });
+      return n; } catch { return 0; }
+  }
+
   /* ---- 5. LAYER 3: the lazy deep read of the site's own script files --------------------------------------------------------------------------------------------------- */
   async function deepRead(ctx) {
     if (page.extDone) return 0; page.extDone = true;
@@ -355,17 +439,19 @@
           page.rules.forEach(r => { const el = matchRule(r, t); if (el && (hit += run(d, r, el)) > 0) { /* ran */ } });
           if (hit) { ev.preventDefault(); rememberTheme(d); return; }
           // 2) widget library (layer 1): the nearest control
-          const el = t.closest('button,[role="button"],[role="tab"],summary,label,a,[data-toggle],[data-bs-toggle],[aria-controls],[aria-expanded],[class*="toggle"],[class*="close"],[class*="theme"],[class*="dark"],[class*="mode"],[class*="more"],[class*="search"]');
+          const el = t.closest('button,[role="button"],[role="tab"],summary,label,a,[data-toggle],[data-bs-toggle],[aria-controls],[aria-expanded],[class*="toggle"],[class*="close"],[class*="theme"],[class*="dark"],[class*="mode"],[class*="more"],[class*="search"],[class*="accordion"],[class*="faq"],[class*="spoiler"],[class*="collaps"],[class*="menu-item"],[class*="has-children"],[class*="top"],[class*="arrow"],[class*="swiper-button"],[class*="slick-"],[class*="owl-"],li,[class*="question"],[class*="title"],[class*="head"]');   // round 84: more control types (accordions, menus, sliders)
           if (el && widget(d, el, ev)) return;
+          if (el && extras(d, el, ev)) return;                                   // round 84: hover menus, accordions, back-to-top, cookie banners, slider arrows (+ writes a rule)
           // 3) lazy deep read, then try the rules once more for this click (layer 3)
           if (el && ctx.fetchRaw && !page.extDone && page.extUrls.length) {
             deepRead(ctx).then(n => { if (!n) return; let h2 = 0; page.rules.forEach(r => { const e2 = matchRule(r, t); if (e2) h2 += run(d, r, e2); }); if (h2) rememberTheme(d); });
           }
         } catch { /* the adapter must never break a click */ }
       }, false);                                                              // bubbling: the page's own capture handlers (app.js) run first
+      d.addEventListener('change', ev => { try { selectJump(d, ev); } catch { /* never break the page */ } }, false);   // round 84: <select> that jumps to a page
     } catch { /* never break the page */ }
   }
 
   // exposed for app.js and for tests
-  window.MangaFlowAdapter = { version: 1, learn, hook, _readScript: readScript, _stepsFrom: stepsFrom, _page: () => page, _run: run };
+  window.MangaFlowAdapter = { version: 2, exportRules, importRules, learn, hook, _readScript: readScript, _stepsFrom: stepsFrom, _page: () => page, _run: run };
 })();

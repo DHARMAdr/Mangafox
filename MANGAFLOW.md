@@ -1,7 +1,7 @@
 # MANGAFLOW — Project Reference, Code Map & Build History
 *GitHub repo: https://github.com/DHARMAdr/Mangat0 · Site: https://dharmadr.github.io/Mangat0/*
 *Cloudflare Workers: `worker.js` (page/image proxy) and `accounts-worker.js` (cloud profiles, D1 database)*
-*Last updated: Round 78 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
+*Last updated: Round 79 — 2026-12-06 · Only HTML, CSS and JavaScript are used (no build step, no frameworks).*
 
 > This ONE file replaces every older copy. It has (1) the page naming we use, (2) what every file is for, (3) for every part of every file **why it exists / how it works / how it can be improved**, (4) the complete history up to the latest round, (5) how to continue with Claude.
 
@@ -826,6 +826,19 @@ Paste this file at the start of a new session to give Claude full context. Then 
 - Open items: roliascan "not shown in reading mode" false alarm; hiperdex hotlinked images; a mirror fallback for sites that block fetching; translation quality (needs a sample + language pair).
 - Regression after the change: a1 48, a2 50, a3 82 PASS, kings reup/gap OK, mgeko OK.
 
+## 4zm. Round 79 — Android app fit + server errors inside the apps
+- **Cause 1 (servers failing in the app):** the Android app shows the site at `https://localhost`, and `proxyList()` treats "localhost" as "running the local launcher" and put `https://localhost/proxy?url={url}` FIRST in the server list. That address does not exist in the app, so every page/picture request failed there first. Fix: skipped when `window.Capacitor.isNativePlatform()` (or `MF_APP`) is present. Mock `r79a.js`: 19 wasted calls -> 0.
+- **Cause 2 (your Cloudflare servers):** a server that lists allowed sites answers "forbidden origin" to the apps, whose origin is `https://localhost` (Android) or `null` (Windows/Mac). `worker.js` and `accounts-worker.js` now always accept these (constant `APP_ORIGINS`); accounts `/ping` reports version 5. The deployed workers must be REPLACED with the new files (Cloudflare -> Edit code -> paste -> Deploy).
+- **Cause 3 (page under the status bar, header hidden):** the Android build used the newest Capacitor, which forces edge-to-edge. Now pinned to Capacitor 6, and `MainActivity.java` also pads the page by the system bars / notch / keyboard.
+- Workflow: Java 17; release job needs the version job (tag no longer empty).
+
+## 4zn. Round 80 (apps only) — automatic core-file updates inside the apps
+- `apps/shared/live-update.js` + `apps/shared/sw.js` (Android): asks GitHub for the newest Mangat1 commit, downloads every core file into the cache `mf-live` (all or nothing), the service worker serves from it first, the built-in copy is the fallback. Quiet check at most every 6 h, plus Settings buttons "Update site files" / "Use built-in files". The repo's `index.html` gets the updater `<script>` added when cached.
+- `apps/desktop/main.js` (Windows/Mac/Linux): same idea with a folder `<user data>/live`; menu "Update site files now"; preload exposes `MFLiveUpdate/MFLiveReset` to the Settings buttons (`pwa.js`).
+- Skipped on purpose: `worker.js`, `accounts-worker.js`, `sw.js`, notes, packages, `apps/`, `.github/`.
+- Mock test `r79b.js`: failed download changes nothing, success serves the new `app.js`, right `text/css` label, updater kept, reset restores the built-in files. Desktop part and real-phone behaviour are not tested here.
+- Cloudflare note: the accounts server variable `ALLOWED_ORIGINS` must also list `https://localhost,http://localhost,capacitor://localhost,null` for the apps (done by the owner).
+
 ## 4zo. Round 81 — default bookmarks, site adapter (Page 2 buttons), PC app fixes (`?v=81`)
 - **Default bookmarks (admin only).** Admin's bookmarks list has a "Default" tick box per bookmark. Ticked ones are stored by the accounts server (`/defaults/get` public, `/defaults/put` admin only, saved in D1 table `state` under key `:defaults`) and shown on EVERY profile's start page as "📌 Default". Other profiles still make their own bookmarks. Code: `profiles.js` section 5b, `app.js renderStart`, `accounts-worker.js` (re-paste it into Cloudflare; data is not deleted).
 - **Site adapter (`adapter.js`, optional file).** Page 2 never runs the other site's scripts. The adapter READS them as text and turns simple click handlers (jQuery/vanilla, onclick="...") into safe rules (class toggle, show/hide, attribute), plus ready-made widgets: Bootstrap dropdown/collapse/modal/tab, aria-expanded, theme dark/light switch (remembered per site), read more, close buttons, search icon. Layer 3 reads same-site script files on first unknown click. Manual rules: localStorage `mf_adapter_rules`. Off switch: localStorage `mf_adapter` = `off`. Delete the script tag in index.html to remove it. Limit: React/Vue bundles and logic needing real code cannot be read this way. Mock test: `ad1.js` (9 checks pass).
@@ -844,3 +857,14 @@ Paste this file at the start of a new session to give Claude full context. Then 
 - `fillChapterGaps()`: a list that is 80% or more `full` is the site's own complete list, so nothing is guessed (no 404 flood). One quiet note names the numbers the site itself skips.
 - `auditReport()`: when the only problem is "404 / not found" chapters (nothing unchecked, nothing unshown) a quiet note replaces the red pop-up. Chapters that could not be checked or could not be shown still open the pop-up as before.
 **Test:** `r83.js` (mock of this layout): all-chapters page read, 0 requests for the skipped numbers, no pop-up, 176 chapters in the menu. Apps get this automatically through the core-file update (apps load `app.js` from Mangat1).
+
+## 4zr. Round 84 — screen names, Back button/Backspace, Browser-tab adapter v2, full security hardening (`?v=84`)
+**Screen names (fixed everywhere):** **Home** (start page/dashboard), **Browser tab** (the mini browser, was "Page 2"), **Reading mode** (chapter reader, was "Page 3"). `screens.js` writes the current name to `document.body.dataset.screen` and the tab title; nothing else changed.
+**Back navigation (`window.MFBack()` in app.js):** one function for Android Back, Backspace (not while typing), Alt+Left/Right, mouse side buttons and the Windows app-command. Order: open dialog → chapter list → search pop-up → clip list → previous page (history) → at Home in the apps: "Press Back again to close" then exit. `MainActivity.java` asks `MFBack()` on every Back press (`OnBackPressedCallback`): `ok` handled, `exit` close, otherwise Capacitor default. `main.js` forwards `app-command browser-backward`.
+**Browser tab adapter v2 (`adapter.js`, version 2):** new helpers for hover menus (tap to open/close), accordions/FAQ, back-to-top, cookie banners (hide), slider arrows, `<select>` that jumps to a page. Each success WRITES A RULE (`selFor` + steps, `auto:1`) saved per website in `mf_adapter_learned:<host>`, so the next visit uses the rule first. `MangaFlowAdapter.exportRules()/importRules(text)` share rules. Site scripts still never run. Test `ad2.js` (menu, FAQ, top, cookie, select jump, rules written).
+**Not done (honest):** a real second browser engine inside the apps (Electron `webview`/BrowserView, Android in-app browser) is a separate, bigger step; sites' own scripts still cannot run in a web page.
+### Security (report in SECURITY_REPORT.md)
+- `accounts-worker.js` (version 7, re-paste in Cloudflare `mangaflow-accounts`): PBKDF2-SHA256 code hashing (old SHA-256 upgraded at next sign-in), sign-in tokens stored only as SHA-256 hashes (everyone signs in again once), per-address limits (login 30/15 min, register 6/h, bad 40/15 min), refusal of easy codes, security log table `seclog` + admin route `/admin/seclog`, decoy routes (`/.env`, `/admin`, `/wp-*`, `/backup*` …), response headers, 300 KB body limit.
+- `worker.js` (re-paste in `mangaflow-proxy`): locked to `https://dharmadr.github.io` + app origins (edit `ALLOWED` for other addresses), redirects followed by hand with re-checks (SSRF), IPv6/IPv4-mapped/localhost blocks (and fix: hosts like fdroid.org were wrongly blocked), only ports 80/443/8080/8443, size limits.
+- Electron (`apps/desktop`): sandbox on, `will-navigate` blocked, only http/https opened externally, `<webview>` refused, permissions denied except copy/fullscreen/wake-lock, live-update files checked against GitHub's git SHA-1 + path-traversal guard; Electron 33 → 45.8.2, electron-builder 25 → 26.18 (0 production vulnerabilities).
+- Secrets: an old Google API key was found in Git history of all 3 repos. Removed from files (only a hash fingerprint remains for clean-up). **Must be revoked in Google Cloud by the owner.**
