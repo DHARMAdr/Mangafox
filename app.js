@@ -3632,8 +3632,51 @@
   }
   // WHY: read ALL pages of a split chapter list. HOW: see the comment above. `firstList` = the chapters already read from this page, `accept(rawList)` = keeps only the chapters of
   // THIS manga, `progress(n, max)` = an optional function that shows a status text. Returns { chapters, missed } (missed = page numbers that could not be loaded).
+  /* ROUND 83 - "ALL CHAPTERS" LINK (mgeko.cc: the series page shows only the newest 50 of 189 chapters and links to .../all-chapters/ for the rest)
+     WHY: without that page MangaFlow saw 51 chapters, GUESSED the other 138 addresses, asked the site for every guess (126 requests) and then reported real gaps as "the site is missing 12 chapters" in a red pop-up.
+     HOW: fullListLink() looks for a link on the page that says "all chapters" / "full chapter list" / "view all" (by its words) or whose address ends in all-chapters, chapter-list, chapters or full-list. It must stay on the same website
+          and under the same series address. morePages() reads that page FIRST and joins its chapters to the ones already found. One extra request, never more than one hop. A page that gives fewer chapters changes nothing.
+     IMPROVE: also follow "Load more" buttons that only exist as links with ?page= in script text. */
+  function fullListLink(doc, base, pageUrl) {
+    let pu; try { pu = new URL(pageUrl); } catch { return ''; }
+    const dir = pu.pathname.replace(/\/+$/, '').replace(/\/(all[-_]?chapters?|chapter[-_]?list|full[-_]?list|chapters)$/i, '');
+    const WORDS = /^\s*(?:(?:view|show|see|read|open|load)\s+)?(?:all|full|complete|every)\s+(?:the\s+)?(?:chapters?|episodes?|chapter\s+list)\b|^\s*(?:chapter\s+list|full\s+list|all\s+chapters?)\s*$/i;
+    const PATH = /\/(all[-_]?chapters?|chapter[-_]?list|full[-_]?list|chapters)\/?$/i;
+    let best = '';
+    Array.from(doc.querySelectorAll('a[href]')).forEach(a => {
+      if (best) return;
+      const raw = a.getAttribute('data-mf-href') || a.getAttribute('href') || '';
+      if (!raw || /^(?:#|javascript:|mailto:|tel:)/i.test(raw)) return;
+      const u = absUrl(raw, base); if (!u) return;
+      let x; try { x = new URL(u); } catch { return; }
+      if (x.origin !== pu.origin) return;
+      const path = x.pathname.replace(/\/+$/, '');
+      if (path === pu.pathname.replace(/\/+$/, '')) return;                         // that is this very page
+      if (!(path + '/').startsWith(dir + '/')) return;                                // must belong to the same series
+      if (PATH.test(x.pathname) || WORDS.test((a.textContent || '').trim().slice(0, 40))) best = u.split('#')[0];
+    });
+    return best;
+  }
   async function morePages(doc, base, pageUrl, firstList, accept, progress) {
     const none = { chapters: firstList, missed: [] };
+    // ROUND 83: first the page that lists ALL chapters (one hop), then the normal "1 2 3 ..." pager of whichever page is the best list.
+    if (!morePages._hop) {
+      const fl = fullListLink(doc, base, pageUrl);
+      if (fl) {
+        try {
+          morePages._hop = true;
+          const p = await fetchDoc(fl);
+          const got = accept(detectChapters(p.doc, p.base));
+          if (got.length > (firstList || []).length) {
+            const all0 = new Map(); (firstList || []).forEach(c => all0.set(c.url, c)); got.forEach(c => { if (!all0.has(c.url)) all0.set(c.url, c); });
+            const merged = Array.from(all0.values()).sort((x, y) => x.num - y.num);
+            const more0 = await morePages(p.doc, p.base, fl, merged, accept, progress);              // its own pager, if it has one
+            more0.chapters.forEach(c => { c.full = true; });                                              // ROUND 83: these chapters come from the site's own COMPLETE list (fillChapterGaps then never guesses)
+            return { chapters: more0.chapters, missed: more0.missed, fullList: fl };
+          }
+        } catch { /* the normal way below still works */ } finally { morePages._hop = false; }
+      }
+    }
     const links = pagerLinks(doc, base, pageUrl);
     if (!links.length) return none;
     let pu; try { pu = new URL(pageUrl); } catch { return none; }
@@ -4527,6 +4570,7 @@
     } catch { /* never break the chapter list */ }
     return chapters;
   }
+  const siteSkipTold = new Set();
   function fillChapterGaps(chapters, startIdx) {
     chapters = fixReuploadNumbers(chapters);                                   // ROUND 67 (see above)
     const audit = { expected: 0, listed: chapters.length, gaps: [], dead: [], unsure: [], notDetected: [], rescued: [], confirmed: new Set(), verified: 0, done: false };
@@ -4537,6 +4581,17 @@
       if (chapters.length >= 2 && chapters.filter(c => { try { return ID_SUFFIX_RE.test(decodeURIComponent(new URL(c.url).pathname)); } catch { return false; } }).length >= chapters.length * 0.6) { audit.skipped = 'chapter addresses contain a site id, so missing chapters cannot be guessed'; auditHold = audit; return chapters; }
       if (chapters.length < 2 || known.length < Math.max(2, chapters.length * 0.6)) { audit.skipped = 'chapter numbers cannot be read from the addresses'; auditHold = audit; return chapters; }
       const whole = new Set(known.filter(n => Number.isInteger(n)));
+      // ROUND 83: the list came from the site's own "all chapters" page, so it is COMPLETE. Numbers missing in it are skipped by the SITE (mgeko: 64, 65, 101-110). Guessing them would only produce
+      //   a flood of 404 requests and a red "site is missing chapters" pop-up. HOW: no guesses, one quiet note per series. IMPROVE: none needed.
+      if (chapters.length >= 10 && chapters.filter(c => c.full).length >= chapters.length * 0.8) {
+        audit.skipped = 'the site\'s own complete chapter list was read (' + chapters.length + ' chapters); numbers missing in it are skipped by the site itself';
+        const lo0 = Math.min(...known), hi0 = Math.max(...known), skips = [];
+        for (let n = (lo0 <= 5 ? (whole.has(0) || lo0 === 0 ? 0 : 1) : Math.ceil(lo0)); n <= Math.floor(hi0) && skips.length < 60; n++) if (!whole.has(n)) skips.push(n);
+        audit.siteSkips = skips;
+        const tk = chapters[0].url.replace(/[^/]*\/?$/, '') + '|' + skips.join(',');
+        if (skips.length && !siteSkipTold.has(tk)) { siteSkipTold.add(tk); try { toast('The site itself has no chapter ' + skips.slice(0, 6).join(', ') + (skips.length > 6 ? ' … (' + skips.length + ' numbers)' : '') + ' - its own list skips them'); } catch { /* optional */ } }
+        auditHold = audit; return chapters;
+      }
       const lo = Math.min(...known), hi = Math.max(...known);
       const from = lo <= 5 ? (whole.has(0) || lo === 0 ? 0 : 1) : Math.ceil(lo);
       const missing = [];
@@ -4721,6 +4776,13 @@
     // ROUND 71: a chapter the site's own Previous/Next links jump over is not an error (see rescueChapter); only chapters that are REALLY unexplained are reported with the pop-up.
     const conf = A.confirmed || new Set(), realDead = A.dead.filter(x => !conf.has(x.split(' ')[0]));
     if (A.dead.length && !realDead.length && !A.unsure.length && !A.notDetected.length && !R.skipToast) { R.skipToast = true; toast('The site itself skips chapter ' + A.dead.map(x => x.split(' ')[0]).slice(0, 4).join(', ') + ' - nothing is wrong on your side'); }
+    // ROUND 83: chapters the site answers "404 / not found" for, with nothing else wrong, are almost always chapters the SITE itself skips (mgeko: 64, 65, 101-110). WHY: the red pop-up looked like a MangaFlow error
+    //   and asked the person to send a report. HOW: one quiet note instead (the full lines stay in the diagnostic report). A chapter that could not be checked or could not be shown still opens the pop-up as before.
+    if (realDead.length && !A.unsure.length && !A.notDetected.length) {
+      const tk2 = (R.seriesUrl || R.title) + '|dead|' + realDead.join();
+      if (!auditShown.has(tk2)) { auditShown.add(tk2); try { toast('The site has no chapter ' + realDead.slice(0, 6).map(x => x.split(' ')[0]).join(', ') + (realDead.length > 6 ? ' … (' + realDead.length + ')' : '') + ' (it answers "not found") - reading continues with the next one'); } catch { /* optional */ } }
+      return;
+    }
     const problems = realDead.length + A.unsure.length + A.notDetected.length;
     if (!problems && !A.skipped) return;
     const key = (R.seriesUrl || R.title) + '|' + realDead.join() + '|' + A.unsure.join() + '|' + A.notDetected.join();
