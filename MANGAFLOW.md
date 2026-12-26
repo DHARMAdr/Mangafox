@@ -497,7 +497,7 @@ Method: syntax + lint pass, ID cross-check (HTML ↔ JS ↔ CSS), real-browser r
 - **worker.js**: `ALLOWED` is empty, so ANYONE can use your proxy (the Worker prints a warning header). Setting it blocks picture loads that send no Origin, so test before you fill it, or use Cloudflare rate-limit rules. `isPrivateHost` does not catch decimal/hex IP forms or redirects to private hosts.
 - **accounts-worker.js**: a lock-out per username lets a stranger lock the admin out for 15 minutes by typing wrong codes (a design trade-off).
 - troubleshoot-data.js prompts mention `test/mock-sites.js`, which is not in the project any more.
-- **Google API key literal** `AIzaSyC-cqQ0…` is still in `app.js` (needed for the migration check) and in the public GitHub repo. **Revoke it in Google Cloud Console** and then delete the literal.
+- **Google API key literal** `AIzaSyC-cqQ0…` is no longer in the code (Round 84 keeps only a hash fingerprint) but is still in the old Git history of the public GitHub repo. **Revoke it in Google Cloud Console** and then delete the literal.
 - `weloma`/lazy `width="100%"` images are ignored by `generalPictures`/`isHolder` (`parseInt('100%')` = 100 < 150 px). Medium confidence, not changed.
 - `challenge-platform` marker can show a false "verify you are human" box on Cloudflare pages with no `<img>` tag (medium confidence).
 - PDF download: translated-page path ignores `maxW`/2000 px slicing and white background; dead (non-existent) guessed chapters are not skipped in the range; canvases are not shrunk after use (iOS memory); a failed later part aborts the job after earlier parts saved; `Retry-After` is not capped.
