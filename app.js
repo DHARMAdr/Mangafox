@@ -171,6 +171,7 @@
     googleManga: false,   // round 18: add the word "manga" to Google searches (off: the engine you built already knows which sites to search)
     goStraight: false,    // round 18: open the search straight after a paste (one tap / one Ctrl+V)
     showFs: true,         // round 18: show the full-screen buttons
+    showSmartFab: true,   // round 85: the draggable scroll button (smartfab.js); off = the button is hidden
     showEdge: true,       // round 18: show the Top / End slider (edge-slider.js); on = the Top and End keys are hidden, off = the keys come back
     autoFree: 0,          // round 7: clear chapters more than N behind you (0 = off)
     noHistory: false,     // round 7: do not save reading history
@@ -303,6 +304,8 @@
     // ROUND 18: the Top / End slider (edge-slider.js) replaces the Top and End keys while it is linked AND switched on; the full-screen
     // buttons follow their own switch. WHY classes: style.css does all the hiding, so switching off brings the old keys back at once.
     b.classList.toggle('has-edge', !!window.MangaFlowEdge && settings.showEdge !== false); b.classList.toggle('no-edge', settings.showEdge === false);
+    // ROUND 85: the draggable scroll button (smartfab.js). WHY: Settings can switch it off. HOW: a body class hides it with CSS and the add-on is told directly so it also stops its animation. IMPROVE: add a speed slider (MangaFlowSmartFab.setConfig({ speedFactor })).
+    b.classList.toggle('no-smartfab', settings.showSmartFab === false); try { if (window.MangaFlowSmartFab) window.MangaFlowSmartFab.setEnabled(settings.showSmartFab !== false); } catch { /* an add-on must never stop the settings */ }
     b.classList.toggle('no-fs', settings.showFs === false); b.classList.toggle('fs-unsupported', !fsSupported());
     // ROUND 32: the Translate add-on (translate.js). no-translate = the button is switched off in Settings; no-tr-file = the file is not linked, so its Settings tab is hidden too.
     b.classList.toggle('no-translate', settings.showTranslate === false); b.classList.toggle('no-tr-file', !window.MangaFlowTranslate);
@@ -7519,7 +7522,7 @@
     $('#setAwake').checked = !!settings.keepAwake; $$('#accentRow [data-c]').forEach(b => b.classList.toggle('on', b.dataset.c.toLowerCase() === String(settings.accent).toLowerCase()));   // round 14
     $('#setArrows').checked = settings.arrowKeys; $('#setTap').checked = settings.tapScroll; $('#setAutoRead').checked = settings.autoRead;
     // ROUND 18: the "Search & extras" card.
-    $('#setFs').checked = settings.showFs !== false; $('#setEdge').checked = settings.showEdge !== false; $('#setCx').value = settings.googleCx || '';
+    $('#setFs').checked = settings.showFs !== false; $('#setEdge').checked = settings.showEdge !== false; $('#setSmartFab').checked = settings.showSmartFab !== false; $('#setCx').value = settings.googleCx || '';
     $('#setGoStraight').checked = !!settings.goStraight; $('#setGoogleManga').checked = !!settings.googleManga; $('#setStrict').checked = !!settings.engineStrict;
     $('#setGKey').value = settings.googleKey || '';
     // ROUND 32: the Translate tab. The language lists are filled by translate.js; their value is set here.
@@ -7643,6 +7646,7 @@
   $('#setGKey').onchange = e => { googleApiDead = false; const v = e.target.value.trim(); if (v && !/^[\w-]{20,80}$/.test(v)) { toast('That does not look like a Google API key'); e.target.value = settings.googleKey || ''; return; } settings.googleKey = v; applySettings(); toast(v ? 'Google API key saved. Google searches now show MangaFlow\'s own result list.' : 'Google API key removed'); };
   $('#setStrict').onchange = e => { settings.engineStrict = e.target.checked; applySettings(); };
   $('#setEdge').onchange = e => { settings.showEdge = e.target.checked; applySettings(); };
+  $('#setSmartFab').onchange = e => { settings.showSmartFab = e.target.checked; applySettings(); };   // round 85
   $('#setGoStraight').onchange = e => { settings.goStraight = e.target.checked; applySettings(); };
   $('#setGoogleManga').onchange = e => { settings.googleManga = e.target.checked; applySettings(); };
   // The Google ID: only letters, digits and a few symbols are accepted. Google reads the ID when its script loads, so a new ID needs a page reload.

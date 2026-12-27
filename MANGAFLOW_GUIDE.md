@@ -1,7 +1,7 @@
 # MangaFlow — Options Guide (buttons, shortcuts, settings, servers, troubleshoot, fix notes)
 
 *Core file. Keep it next to `MANGAFLOW.md` (history + code map) and `MANGAFLOW_FULL_SITE.md` (all code). A plain-text copy is `MANGAFLOW_GUIDE.txt` (same content).*
-*Last updated: Round 78 — 2026-12-06*
+*Last updated: Round 79 — 2026-12-06*
 
 ## HOW TO KEEP THIS FILE UP TO DATE (rule for every future update)
 1. Every time a button, shortcut, setting, server option, troubleshoot check or algorithm is added or changed, change its line here in the same update.
@@ -78,8 +78,13 @@
 | Up / Page Up at the very top | Loads earlier chapters. |
 | F11 | Full screen (when the full-screen button setting is on). |
 | Enter in the proxy box | Adds the proxy. |
+| Arrow Up / Down (button focused) | Round 85: scrolls 400 px with the draggable scroll button focused (Tab to it). |
+| Page Up / Page Down (button focused) | Round 85: scrolls about one screen. |
+| Home / End (button focused) | Round 85: jump to the top / bottom. |
+| Backspace / Alt+Left / Alt+Right | Round 84: Back / Forward (`MFBack`). |
 
 ## 3. Settings (window "Settings")
+- **Search & extras → Draggable scroll button (Round 85):** turns the movable scroll button on/off (default on).
 - **Reading:** page width, chapter-bar side (left/right), PDF quality, Chapter slider, Reload wheel, Keep screen awake (turns off after a reload), Open manga link straight in reading mode (auto-read), Load chapters ahead (how many), Keys ← →, Tap to scroll (top = up), Full-screen button, Top/End slider (edge).
 - **Search:** Search engine, Google search ID and key (private — stored only in the browser), Test Google search, "Copy my sites for Google", Only use the engine I chose, Open search straight after Paste, add the word "manga" to Google searches. FIX NOTE (Round 47/49): the owner's own address and old key must never be written in files.
 - **Translate add-on:** button on/off, language to translate into, language written on pages, engine, start automatically, Test translate.
@@ -114,6 +119,7 @@
 - *Quiet detection (Round 60):* the check "is this a manga? open reading mode" runs in the background, shows only a small non-blocking note, and stops as soon as you touch the page.
 
 ## 6. Add-ons
+*Draggable scroll button (Round 85, `smartfab.js`):* a 56 px glass circle you can move anywhere (position saved, snaps to the left/right edge). Drag it DOWN/UP to scroll: slow drag = precise, fast drag = fast, holding the drag keeps speeding up (x1.5 over 1.2 s), release = smooth glide to a stop; stops at page top/bottom; finger holding still = stop. Speed = 35..3000 px/s from pointer speed 12..1200 px/s (curve ^1.35). It hides ~750 ms after any normal scroll (and while a dialog is open or the page is too short) and returns afterwards; never hides while dragging or gliding. In the Browser tab it scrolls the page frame. Works with mouse, touch, pen. Settings in the `CONFIG` block at the top of the file; API `window.MangaFlowSmartFab` (`setConfig, setEnabled, show, hide, resetPosition, destroy`); event `mf-smartfab:visibility`.
 *Translate algorithm (Round 65):* prepare picture → read (second black/white reading if empty) → drop unsure words → repair reading mistakes → drop noise → story order → one in-context request per page → check answer → tidy.
 
 Chapter slider, Reload wheel, Edge (Top/End) slider, Translate, Profiles. Each can be turned off in Settings. Files: `chapter-slider.js`, `reload-wheel.js`, `edge-slider.js`, `translate.js`, `profiles.js`.
