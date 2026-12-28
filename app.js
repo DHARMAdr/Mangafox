@@ -486,9 +486,10 @@
     { name: 'web.archive.org', make: u => 'https://web.archive.org/web/2id_/' + u, headers: {} }
   ];
   const mirrorToldFor = new Set();
+  const mirrorBudget = new Map();                                  // ROUND 86: host -> how many mirror tries were used (max 4 per session)
   async function mirrorFetch(url) {
     for (const m of MIRRORS) {
-      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 20000);
+      const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 10000);   // ROUND 86: 10 s (was 20 s) per mirror
       try {
         const res = await fetch(m.make(url), { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer', headers: m.headers });
         if (!res.ok) continue;
@@ -505,7 +506,12 @@
     try { return await fetchHTMLOnce(url, opt); }
     catch (e) {
       // ROUND 82: every normal route failed. A blocked page (not a "does not exist" answer, not a search, not a POST) gets one try through the mirrors.
-      if (!opt.post && !opt.noMirror && settings.mirrorFallback !== false && !isSearchHost(url) && !/NOT FOUND: the site itself/.test(e.message) && !isHumanCheck(e.message) && !/bot check/i.test(e.message)) {   // never used to get around a "prove you are human" check (the rule since round 16)
+      // ROUND 86: the mirrors are only for a site that really BLOCKS us (403 / forbidden / Cloudflare / denied). WHY: after Round 82 a slow or flaky connection (timeouts, "could not connect") also sent every failed chapter page to two slow mirrors
+      //   (up to 2 x 20 s each), which made reading mode slow and left chapters half loaded. HOW: the error text must look like a block, and each website gets at most 4 mirror tries per session (mirrorBudget). IMPROVE: keep a per-site "blocked" memory.
+      const looksBlocked = /HTTP (401|403|429|451|503)\b|forbidden|access denied|captcha|challenge|just a moment|attention required/i.test(String(e && e.message || '').split('. Tip:')[0]);   // the advice text at the end mentions "Cloudflare" and must not count
+      const mirrorLeft = (mirrorBudget.get(hostOf(url)) || 0) < 4;
+      if (looksBlocked && mirrorLeft && !opt.post && !opt.noMirror && settings.mirrorFallback !== false && !isSearchHost(url) && !/NOT FOUND: the site itself/.test(e.message) && !isHumanCheck(e.message) && !/bot check/i.test(e.message)) {
+        mirrorBudget.set(hostOf(url), (mirrorBudget.get(hostOf(url)) || 0) + 1);   // never used to get around a "prove you are human" check (the rule since round 16)
         const alt0 = await mirrorFetch(url);
         if (alt0) { cache.set(url, alt0); return alt0; }
       }
@@ -5219,8 +5225,11 @@
     attempts.push(async () => { img.src = 'https://images.weserv.nl/?url=' + encodeURIComponent(src.replace(/^https?:\/\//, '')); });
     // ROUND 82 (hiperdex: referer-protected picture host): two more last-resort routes. WHY: weserv alone failed for that host. HOW: wsrv.nl is weserv's newer address (a different server, so it can succeed when the first is blocked),
     //   and i0.wp.com (a free picture cache of WordPress.com) fetches the picture itself without our address. Each is one more entry in the same list, so the retry logic and the error box need no change. IMPROVE: make the list editable.
-    attempts.push(async () => { img.src = 'https://wsrv.nl/?url=' + encodeURIComponent(src); });
-    attempts.push(async () => { img.src = 'https://i0.wp.com/' + src.replace(/^https?:\/\//, ''); });
+    // ROUND 86: these two extra routes now start only from the SECOND round of tries (img._healN >= 1, i.e. after the keeper already retried once). WHY: in Round 82 every picture that failed went through 4 routes instead of 2,
+    //   so with a weak connection the first pass took about twice as long and the whole chapter felt slow. HOW: in the first round the extra routes are skipped at once (they simply do nothing and the next try is started).
+    //   IMPROVE: remember per picture host which route worked and start with that one.
+    attempts.push(async () => { if (img._healN < 1) { img.onerror(); return; } img.src = 'https://wsrv.nl/?url=' + encodeURIComponent(src); });
+    attempts.push(async () => { if (img._healN < 1) { img.onerror(); return; } img.src = 'https://i0.wp.com/' + src.replace(/^https?:\/\//, ''); });
     // WHY: Counts how many fallback tries were used so far. HOW: n is the index of the next try in the attempts list; fail
     // shows the error box once all tries are used. IMPROVE: Give the counter a clearer name like attemptIndex.
     let n = 0;
@@ -5248,7 +5257,8 @@
       // IMPROVE: Retry through the proxies too.
       const row = document.createElement('div'); row.className = 'row';
       const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
-      retry.onclick = () => { img._healN = 0; img._reload(); };                // round 29d: shared with the keeper
+      retry.onclick = () => { img._healN = 1; img._reload(); };   // ROUND 86: a hand-pressed Retry may use every route (incl. the two extra ones)
+      // (older line kept for history)                 // round 29d: shared with the keeper
       // WHY: Lets the user open the broken picture in a new tab. HOW: Makes a link to the picture address; noopener noreferrer
       // stops the new tab from controlling this page. IMPROVE: Add a copy-link button.
       const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open picture';

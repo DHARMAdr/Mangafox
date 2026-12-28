@@ -1,0 +1,153 @@
+# MangaFlow standalone apps (Android APK, Windows, Mac, Linux). ROUND 86: this file now exists in ALL THREE repositories (Mangat0, Mangafox, Mangat1); each one builds its own apps from its own site files.
+# WHY: builds the installers on GitHub's computers, so nothing has to be installed on your PC.
+# HOW: Actions tab -> "Build apps" -> Run workflow (or push a tag like v1.0.1). The files appear under the run's "Artifacts" and, for tags, in Releases.
+# IMPROVE: add code-signing secrets so Windows/Mac do not show "unknown publisher" warnings.
+name: Build apps
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version, for example 1.0.1"
+        default: "1.0.0"
+      release:
+        description: "Also publish a GitHub Release with the files (easy download)? true or false"
+        default: "true"
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      v: ${{ steps.v.outputs.v }}
+    steps:
+      - id: v
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then echo "v=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT; else echo "v=${{ inputs.version }}" >> $GITHUB_OUTPUT; fi
+  desktop:
+    needs: version
+    # ROUND 83: Windows and Linux here; the Mac build is its own job below (desktop-mac) because GitHub's free Mac computers can wait in a queue for a long time, and that must never hold back the release.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Copy the site into the app
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/desktop/www/; done
+          cp -r ocr apps/desktop/www/ 2>/dev/null || true
+          rm -f apps/desktop/www/worker.js apps/desktop/www/accounts-worker.js apps/desktop/www/sw.js apps/desktop/www/server.js apps/desktop/www/check-guide.js apps/desktop/www/*.test.js
+          (python3 apps/shared/make-build-info.py apps/desktop/www ${{ needs.version.outputs.v }} ${{ github.repository }} ${{ github.sha }} || python apps/shared/make-build-info.py apps/desktop/www ${{ needs.version.outputs.v }} ${{ github.repository }} ${{ github.sha }})   # ROUND 86: exact list of the built-in files (the updater compares against it)
+      - name: Set version and build
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+          npm install
+          npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-${{ matrix.os }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.AppImage
+  desktop-mac:
+    needs: version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Copy the site into the app
+        shell: bash
+        run: |
+          mkdir -p apps/desktop/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/desktop/www/; done
+          cp -r ocr apps/desktop/www/ 2>/dev/null || true
+          rm -f apps/desktop/www/worker.js apps/desktop/www/accounts-worker.js apps/desktop/www/sw.js apps/desktop/www/server.js apps/desktop/www/check-guide.js apps/desktop/www/*.test.js
+          (python3 apps/shared/make-build-info.py apps/desktop/www ${{ needs.version.outputs.v }} ${{ github.repository }} ${{ github.sha }} || python apps/shared/make-build-info.py apps/desktop/www ${{ needs.version.outputs.v }} ${{ github.repository }} ${{ github.sha }})   # ROUND 86: exact list of the built-in files (the updater compares against it)
+      - name: Set version and build
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          npm version ${{ needs.version.outputs.v }} --no-git-tag-version --allow-same-version
+          npm install
+          npx electron-builder --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-macos-latest
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.AppImage
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: Create the Android project
+        shell: bash
+        run: |
+          mkdir -p apps/android/app/www
+          for f in *.html *.js *.css *.webmanifest *.png; do [ -f "$f" ] && cp "$f" apps/android/app/www/; done
+          cp -r ocr apps/android/app/www/ 2>/dev/null || true
+          rm -f apps/android/app/www/worker.js apps/android/app/www/accounts-worker.js apps/android/app/www/sw.js apps/android/app/www/server.js apps/android/app/www/check-guide.js apps/android/app/www/*.test.js
+          python3 apps/shared/make-build-info.py apps/android/app/www ${{ needs.version.outputs.v }} ${{ github.repository }} ${{ github.sha }}   # ROUND 86: built-in file list (before the app-only extras are added)
+          # app-only extras: the updater and its service worker (the website copies stay untouched)
+          cp apps/shared/sw.js apps/shared/live-update.js apps/android/app/www/
+          sed -i "s#__BUILD__#${{ needs.version.outputs.v }}-${GITHUB_SHA::7}#" apps/android/app/www/sw.js   # ROUND 86: the cache of downloaded files is named after the build, so an old one can never override a new app
+          sed -i 's#</body>#<script src="live-update.js"></script></body>#' apps/android/app/www/index.html
+          cd apps/android/app
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6   # version 6: normal screen layout (newer ones force the page under the status bar)
+          npx cap init MangaFlow io.github.dharmadr.mangaflow --web-dir www
+          npx cap add android
+          python3 ../patch.py android ${{ needs.version.outputs.v }}
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mangaflow-android-apk
+          path: apps/android/app/android/app/build/outputs/apk/debug/*.apk
+  release:
+    if: github.ref_type == 'tag' || inputs.release == 'true'
+    needs: [version, desktop, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.v }}
+          name: MangaFlow apps ${{ needs.version.outputs.v }}
+          files: |
+            out/**/*.apk
+            out/**/*.exe
+            out/**/*.dmg
+            out/**/*.AppImage
+  # ROUND 83: the Mac file is added to the SAME release when its job finishes (it may start much later than the others). If it never finishes, the other downloads are already there.
+  release-mac:
+    if: always() && needs.desktop-mac.result == 'success' && needs.release.result == 'success'
+    needs: [version, desktop-mac, release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mangaflow-macos-latest, path: out }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.v }}
+          files: |
+            out/**/*.dmg

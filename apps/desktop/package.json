@@ -1,0 +1,17 @@
+{
+  "name": "mangaflow-desktop",
+  "productName": "MangaFlow",
+  "version": "1.0.0",
+  "description": "MangaFlow offline app for Windows, Mac and Linux (holds a copy of the site).",
+  "main": "main.js",
+  "author": "DHARMAdr",
+  "scripts": { "start": "electron .", "dist": "electron-builder" },
+  "devDependencies": { "electron": "^45.8.2", "electron-builder": "^26.18.0" },
+  "build": {
+    "appId": "io.github.dharmadr.mangaflow",
+    "files": ["main.js", "preload.js", "package.json", "www/**/*"],
+    "win": { "target": ["nsis", "portable"] },
+    "mac": { "target": ["dmg"], "identity": null },
+    "linux": { "target": ["AppImage"] }
+  }
+}
