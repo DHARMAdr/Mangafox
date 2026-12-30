@@ -1409,6 +1409,20 @@ body.no-tr-file [data-tab="translate"] { display: none !important; }
 #fabRead, #btnOrigSite, #mfSlider, #mfWheel, #mfEdge { transition: opacity .25s; }
 body.p2-hide #fabRead, body.p2-hide #btnOrigSite, body.p2-hide #mfSlider, body.p2-hide #mfWheel, body.p2-hide #mfEdge { opacity: 0; pointer-events: none; }
 
+/* ROUND 87 - ONE SHARED HIDE RULE FOR EVERY FLOATING BUTTON. WHY: each new button (the draggable scroll button was the last one) needed its id added to the list above, and
+   one was forgotten, so it stayed on screen while scrolling down. HOW: any element with class "mf-autohide" fades out while the person scrolls DOWN (Reading mode adds
+   body.scrolling, the Browser tab adds body.p2-hide) and returns when scrolling UP. uiguard.js adds the class by itself to any new small fixed button, so nobody has to remember.
+   The full-screen button is the ONLY floating button that must stay: give an element data-mf-keep to opt out. IMPROVE: none needed. */
+.mf-autohide { transition: opacity .25s; }
+body.scrolling .mf-autohide, body.p2-hide .mf-autohide { opacity: 0 !important; pointer-events: none !important; }   /* !important: a button with an id-based opacity rule must still obey */
+
+/* ROUND 87 - LITE MODE (written by perfguard.js). WHY: blur, big shadows, will-change layers and fancy transitions are the things that make a phone stutter while scrolling
+   pictures. When the app measures real stutter (or the person picks "Always lite" in Settings), body.mf-lite switches them off. Nothing else changes. */
+body.mf-lite *, body.mf-lite *::before, body.mf-lite *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; will-change: auto !important; text-shadow: none !important; }
+body.mf-lite .navbar, body.mf-lite dialog, body.mf-lite .modal { box-shadow: none !important; }
+body.mf-lite [class*="glass"], body.mf-lite #readerBar, body.mf-lite .navbar { background-color: var(--panel, #15151c) !important; }
+body.mf-lite img { image-rendering: auto; }
+
 
 /* ============================================================================================
    ROUND 56 - icon-only Reading mode button + tiny chapter bar + chapter picker

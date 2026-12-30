@@ -2084,6 +2084,8 @@
     document.body.classList.toggle('p2-hide', hide);
     p2.up = p2.down = 0; p2.lockUntil = performance.now() + 450;
   }
+  // ROUND 87: let MFUi.hold() also stop the Browser tab's hide/show decision for a moment (the draggable scroll button scrolls the frame by itself).
+  window.MFUi = Object.assign(window.MFUi || {}, { _p2hold: ms => { p2.lockUntil = performance.now() + ms; } });
   function p2Reset() { p2.lastY = 0; p2.up = p2.down = 0; p2.lockUntil = 0; document.body.classList.remove('p2-hide'); }
   function p2ScrollHook(d) {
     const w = d && d.defaultView; if (!w) return;
@@ -5863,6 +5865,12 @@
   // WHY: Marks a deliberate jump so the keys stay visible for a while. HOW: Clears lastInput and sets holdUi to a time in
   // the future. IMPROVE: Name the 2500 ms in one constant.
   const holdUiFor = ms => { lastInput = 0; holdUi = Date.now() + ms; };
+  // ROUND 87 - MFUi: ONE small door for other files (smartfab.js, uiguard.js, future add-ons). hold(ms) = "this scroll is not the reader scrolling by hand, keep every floating button
+  // as it is" (used by the draggable scroll button). hidden() = are the floating buttons hidden right now. IMPROVE: add show() / hide() if an add-on ever needs them.
+  window.MFUi = Object.assign(window.MFUi || {}, {
+    hold: ms => { holdUi = Date.now() + (+ms || 800); try { if (window.MFUi._p2hold) window.MFUi._p2hold(+ms || 800); } catch (e) { /* ignore */ } },
+    hidden: () => document.body.classList.contains('scrolling') || document.body.classList.contains('p2-hide')
+  });
   // WHY: Remembers that the person just used wheel, touch or keyboard. HOW: Stores the current time in lastInput. IMPROVE:
   // Use performance.now for steady timing.
   const markInput = () => { lastInput = Date.now(); };
@@ -7657,6 +7665,8 @@
   $('#setStrict').onchange = e => { settings.engineStrict = e.target.checked; applySettings(); };
   $('#setEdge').onchange = e => { settings.showEdge = e.target.checked; applySettings(); };
   $('#setSmartFab').onchange = e => { settings.showSmartFab = e.target.checked; applySettings(); };   // round 85
+  // ROUND 87: Speed mode (perfguard.js). WHY: the owner can force the light look, or switch the watchdog off. Stored by perfguard itself (not in settings) so it also works before app.js starts.
+  { const sp = $('#setPerf'); if (sp) { try { sp.value = (window.MFPerf && window.MFPerf.state().mode) || 'auto'; } catch { /* ignore */ } sp.onchange = e => { try { if (window.MFPerf) window.MFPerf.setMode(e.target.value); } catch { /* ignore */ } }; } }
   $('#setGoStraight').onchange = e => { settings.goStraight = e.target.checked; applySettings(); };
   $('#setGoogleManga').onchange = e => { settings.googleManga = e.target.checked; applySettings(); };
   // The Google ID: only letters, digits and a few symbols are accepted. Google reads the ID when its script loads, so a new ID needs a page reload.

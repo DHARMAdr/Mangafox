@@ -31,7 +31,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     document.getElementById('mfInfo').addEventListener('click', async () => {
       const o = document.getElementById('mfInfoOut'); o.hidden = false; o.textContent = 'Reading…';
       let i = {}; try { i = typeof window.MFAppInfo === 'function' ? await window.MFAppInfo() : { note: 'no build info in this app' }; } catch (e) { i = { error: String(e && e.message || e) }; }
-      i.app = window.MF_APP; i.scrollButtonLoaded = !!window.MangaFlowSmartFab; i.page = (document.querySelector('script[src^="app.js"]') || {}).src || '';
+      i.app = window.MF_APP; i.scrollButtonLoaded = !!window.MangaFlowSmartFab; try { i.speedMode = window.MFPerf ? window.MFPerf.state() : 'perfguard.js not loaded'; i.floatingButtons = window.MFUiGuard ? window.MFUiGuard.report() : 'uiguard.js not loaded'; i.scrollButton = window.MangaFlowSmartFab ? window.MangaFlowSmartFab.state() : null; } catch (e) { i.guardError = String(e && e.message || e); } i.page = (document.querySelector('script[src^="app.js"]') || {}).src || '';
       o.textContent = JSON.stringify(i, null, 1);
     });
     document.getElementById('mfLive').addEventListener('click', live('MFLiveUpdate'));

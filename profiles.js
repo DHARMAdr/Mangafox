@@ -727,6 +727,8 @@
         h += '<h3>&#128027; Bug reports (' + bugs.length + ')</h3>' + bugsHtml(bugs, true);
       } else if (view.tab === 'admin' && admin) {
         let users = []; try { users = await API().users(); } catch (e) { h += '<div class="mfp-msg">' + esc(e.message) + '</div>'; }
+        // ROUND 87: make every row safe (a missing number or name used to be able to break the whole admin screen).
+        users = (Array.isArray(users) ? users : []).filter(u => u && u.user).map(u => ({ ...u, user: String(u.user), reads: +u.reads || 0, downloads: +u.downloads || 0, bookmarks: +u.bookmarks || 0, bugs: +u.bugs || 0, last: +u.last || 0 }));
         const day = Date.now() - 86400000, total = users.reduce((n, u) => n + u.reads, 0);
         h += (session.cloud ? '' : '<p class="mfp-note">Local admin: you see only the profiles created in <b>this browser</b>. For every device, set up the accounts server (Server tab).</p>') +
           '<div class="mfp-stats"><div class="mfp-stat"><b>' + users.length + '</b><span>profiles</span></div><div class="mfp-stat"><b>' + users.filter(u => u.last > day).length + '</b><span>active 24 h</span></div><div class="mfp-stat"><b>' + total + '</b><span>chapters read</span></div></div>' +
@@ -891,6 +893,7 @@
     const act = b.dataset.act, u = b.dataset.u;
     try {
       if (act === 'close') { dlg.close(); return; }
+      else if (act === 'retry') { view.cache = null; setMsg(''); }   // ROUND 87: the Retry button of the error screen just draws again
       else if (act === 'tab') {
         // WHY: clear cache on tab switch so the new tab loads fresh data. Without this, switching back to 'me' shows stale
         //   data from a previous view. IMPROVE: add a TTL (refresh if older than 60 s).
@@ -1067,11 +1070,27 @@
     await post('/report', b);                                  // not signed in: the anonymous, rate-limited route (see accounts-worker.js)
   }
 
+  // ROUND 87 - ADMIN WINDOW NEVER "DOES NOTHING". WHY: the profile window used to open only AFTER render() finished. If render() failed (a slow or odd answer from the
+  //   server, a field with an unexpected shape, a storage error in the app) the promise was rejected and nothing happened at all: no window, no message - the owner saw
+  //   "the admin button does not open" in the installed app. HOW: (1) open the window FIRST (showModal in try/catch, falling back to show()), with a small "Loading..." text;
+  //   (2) then run render(); (3) if render() fails, draw the error text with Retry / Sign out / Close buttons so the person can always act. IMPROVE: log the error to the
+  //   Troubleshoot report.
+  function showDlg() { if (dlg.open) return; try { dlg.showModal(); } catch (e) { try { dlg.show(); } catch (e2) { dlg.setAttribute('open', ''); } } }
+  async function openSafe() {
+    try { if (!dlg.open) { dlg.innerHTML = '<div class="mfp-in"><p class="mfp-note">Loading your profile...</p><div class="mfp-row"><button class="mfp-btn ghost" data-act="close">Close</button></div></div>'; } showDlg(); } catch (e) { /* keep going: render below still tries */ }
+    try { await render(); }
+    catch (e) {
+      const m = esc((e && e.message) || String(e));
+      dlg.innerHTML = '<div class="mfp-in"><h3>Profile could not be drawn</h3><div class="mfp-msg">' + m + '</div><p class="mfp-note">Tap Retry. If it keeps failing, Sign out and sign in again.</p>' +
+        '<div class="mfp-row"><button class="mfp-btn small" data-act="retry">Retry</button>' + (session ? '<button class="mfp-btn ghost small" data-act="out">Sign out</button>' : '') + '<button class="mfp-btn ghost small" data-act="close">Close</button></div></div>';
+    }
+    showDlg();
+  }
   /* ---- 12. the icon on the home page ------------------------------------------------------------------------------------------------- */
   const chip = document.createElement('button'); chip.id = 'mfProfChip'; chip.type = 'button';
   // ROUND 38: reset cache on open so the history tab always loads fresh data when the dialog is re-opened.
   // WHY: stale cache would prevent new read events (from the current session) from appearing. IMPROVE: none needed.
-  chip.addEventListener('click', () => { setMsg(''); view.cache = null; render().then(() => { if (!dlg.open) dlg.showModal(); }); });
+  chip.addEventListener('click', () => { setMsg(''); view.cache = null; openSafe(); });
   // WHY: keep the icon text in step with the sign-in state. HOW: avatar + name, or "Sign in".
   function refreshChip() { chip.innerHTML = avatar(session ? session.user : '') + '<span>' + (session ? esc(session.user) + (session.role === 'admin' ? ' ★' : '') : 'Sign in') + '</span>'; chip.setAttribute('aria-label', session ? 'Profile: ' + session.user : 'Sign in or create a profile'); }
   // WHY: the icon belongs inside the big card of the start page. HOW: put it into .hero (made position:relative); try again until the page has it.
@@ -1098,6 +1117,6 @@
   });
 
   // ROUND 19: more doors for app.js / Settings: sync(), role(), sendReport(). The window can now be opened from Settings in reading mode too (open()).
-  window.MangaFlowProfiles = { version: VERSION, open: () => { setMsg(''); return render().then(() => { if (!dlg.open) dlg.showModal(); }); }, user: () => (session ? session.user : null),
+  window.MangaFlowProfiles = { version: VERSION, open: () => { setMsg(''); return openSafe(); }, user: () => (session ? session.user : null),
     role: () => (session ? session.role : null), sync: syncAll, syncInfo, serverVersion: () => LS.get('mf_srv_ver', 0), sendReport: sendReportToServer, guestCount: () => guestItems().length };   // WHY: other code can check that the add-on is present
 })();
